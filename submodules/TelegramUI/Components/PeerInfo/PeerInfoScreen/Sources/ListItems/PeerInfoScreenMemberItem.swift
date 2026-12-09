@@ -9,6 +9,7 @@ import AccountContext
 import TelegramCore
 import ItemListUI
 import PeerInfoData
+import TelegramUIPreferences
 
 enum PeerInfoScreenMemberItemAction {
     case open
@@ -205,7 +206,12 @@ private final class PeerInfoScreenMemberItemNode: PeerInfoScreenItemNode {
             synchronousLoads = true
         } else {
             itemHeight = .peerList
-            itemText = .presence
+            // Telepath: when the member joined, instead of the presence line.
+            if TelepathSettings.showJoinDates, case let .channelMember(participant, _) = item.member, case let .member(_, invitedAt, _, _, _, _) = participant.participant, invitedAt > 0 {
+                itemText = .text("вступил(а) \(TelepathSettings.dateString(invitedAt, withTime: true))", .secondary)
+            } else {
+                itemText = .presence
+            }
         }
         
         let peerItem = ItemListPeerItem(presentationData: ItemListPresentationData(presentationData), systemStyle: .glass, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, context: item.context, peer: item.member.peer, height: itemHeight, presence: item.member.presence.flatMap(EnginePeer.Presence.init), text: itemText, label: itemLabel, editing: ItemListPeerItemEditing(editable: !options.isEmpty, editing: false, revealed: nil), revealOptions: ItemListPeerItemRevealOptions(options: options), switchValue: nil, enabled: true, selectable: false, animateFirstAvatarTransition: !item.isAccount, sectionId: 0, action: nil, setPeerIdWithRevealedOptions: { lhs, rhs in

@@ -163,7 +163,7 @@ public func stringForMessageTimestampStatus(
         timestamp = orignalDate
     }
     
-    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)
+    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: TelepathSettings.showMessageSeconds)
     if timestamp == scheduleWhenOnlineTimestamp {
         dateText = "         "
     }
@@ -236,6 +236,11 @@ public func stringForMessageTimestampStatus(
         }
     } else if let forwardInfo = message.forwardInfo, forwardInfo.flags.contains(.isImported) {
         dateText = strings.Message_ImportedDateFormat(dateStringForDay(strings: strings, dateTimeFormat: dateTimeFormat, timestamp: forwardInfo.date), stringForMessageTimestamp(timestamp: forwardInfo.date, dateTimeFormat: dateTimeFormat), dateText).string
+    }
+    
+    // Telepath: when the original of a forwarded message was written, beside the message's own time.
+    if TelepathSettings.showForwardDates, !displayFullDate, format != .minimal, message.scheduleTime == nil, !associatedData.isForwardOptionsPreview, let forwardInfo = message.forwardInfo, !forwardInfo.flags.contains(.isImported), forwardInfo.date > 0 {
+        dateText = "↪ \(TelepathSettings.dateString(forwardInfo.date, withTime: true, withSeconds: TelepathSettings.showMessageSeconds)) · \(dateText)"
     }
     
     var authorTitle = messageTimestampStatusAuthorTitle(context: context, message: message, strings: strings, nameDisplayOrder: nameDisplayOrder)

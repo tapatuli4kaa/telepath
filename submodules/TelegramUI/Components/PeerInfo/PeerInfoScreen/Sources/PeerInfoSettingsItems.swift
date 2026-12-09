@@ -22,6 +22,7 @@ enum SettingsSection: Int, CaseIterable {
     case accounts
     case myProfile
     case wallet
+    case telepath
     case proxy
     case apps
     case shortcuts
@@ -176,6 +177,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
                 interaction.openSettings(.wallet)
             }))
         }
+        
+        items[.telepath]!.append(PeerInfoScreenDisclosureItem(id: 0, text: "Telepath", icon: PresentationResourcesSettings.telepath, action: {
+            interaction.openSettings(.telepath)
+        }))
         
         if !settings.proxySettings.servers.isEmpty {
             let proxyType: String

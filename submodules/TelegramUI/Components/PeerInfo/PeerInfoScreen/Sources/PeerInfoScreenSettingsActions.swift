@@ -289,6 +289,8 @@ extension PeerInfoScreenNode {
                 return
             }
             push(self.context.sharedContext.makeBusinessSetupScreen(context: self.context))
+        case .telepath:
+            push(telepathSettingsController(context: self.context))
         case .premiumManagement:
             guard let controller = self.controller else {
                 return

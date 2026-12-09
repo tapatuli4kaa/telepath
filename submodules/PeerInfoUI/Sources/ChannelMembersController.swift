@@ -303,6 +303,9 @@ private enum ChannelMembersEntry: ItemListNodeEntry {
                 let text: ItemListPeerItemText
                 if case let .user(user) = participant.peer, let _ = user.botInfo {
                     text = .text(strings.Bot_GenericBotStatus, .secondary)
+                } else if TelepathSettings.showJoinDates, case let .member(_, invitedAt, _, _, _, _) = participant.participant, invitedAt > 0 {
+                    // Telepath: when the subscriber joined, instead of the presence line.
+                    text = .text("вступил(а) \(TelepathSettings.dateString(invitedAt, withTime: true))", .secondary)
                 } else {
                     text = .presence
                 }

@@ -17,6 +17,7 @@ import AvatarNode
 import PeerNameColorItem
 import BoostLevelIconComponent
 import PeerInfoData
+import TelegramUIPreferences
 
 private let enabledPublicBioEntities: EnabledEntityTypes = [.allUrl, .mention, .hashtag]
 private let enabledPrivateBioEntities: EnabledEntityTypes = [.internalUrl, .mention, .hashtag]
@@ -45,6 +46,7 @@ enum InfoSection: Int, CaseIterable {
     case calls
     case personalChannel
     case peerInfo
+    case telepathId
     case agentProviders
     case balances
     case permissions
@@ -973,6 +975,18 @@ func infoItems(
                 interaction.performMemberAction(member, .openStories(sourceView: sourceView))
             }))
         }
+    }
+    
+    // Telepath: the peer's ID, copied on tap.
+    if TelepathSettings.showPeerIds, let peer = data.peer {
+        let idText = TelepathSettings.displayId(peer.id)
+        items[.telepathId]!.append(PeerInfoScreenLabeledValueItem(id: 990001, label: "ID · нажмите, чтобы скопировать", text: idText, textColor: .primary, action: { _, _ in
+            UIPasteboard.general.string = idText
+        }, longTapAction: { _ in
+            UIPasteboard.general.string = idText
+        }, requestLayout: { animated in
+            interaction.requestLayout(animated)
+        }))
     }
     
     var result: [(AnyHashable, [PeerInfoScreenItem])] = []
