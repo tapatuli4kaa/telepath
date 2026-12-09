@@ -595,6 +595,8 @@ private final class AdvancedThemeEditorModel {
 
     @discardableResult
     func setValue(_ value: String, at index: Int, recordUndo: Bool) -> Bool {
+        self.pendingApply?.cancel()
+        self.pendingApply = nil
         guard index >= 0 && index < self.lines.count else {
             return false
         }
@@ -606,10 +608,23 @@ private final class AdvancedThemeEditorModel {
     func setValueDeferred(_ value: String, at index: Int) {
         self.pendingApply?.cancel()
         let item = DispatchWorkItem { [weak self] in
-            self?.setValue(value, at: index, recordUndo: false)
+            guard let self else {
+                return
+            }
+            self.pendingApply = nil
+            self.applyDeferred(value, at: index)
         }
         self.pendingApply = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: item)
+    }
+
+    private func applyDeferred(_ value: String, at index: Int) {
+        guard index >= 0 && index < self.lines.count else {
+            return
+        }
+        var lines = self.lines
+        lines[index].value = value
+        self.apply(lines: lines, recordUndo: false)
     }
 
     func replaceColorEverywhere(_ oldValue: String, with newValue: String, recordUndo: Bool) -> Bool {
@@ -1074,8 +1089,8 @@ public func advancedThemeEditorController(context: AccountContext, theme: Presen
         presentControllerImpl?(textAlertController(context: context, title: nil, text: text, actions: [TextAlertAction(type: .defaultAction, title: "OK", action: {})]))
     }
 
-    let openColorPicker: (UIColor, @escaping (String, Bool) -> Void) -> Void = { initialColor, apply in
-        guard #available(iOS 15.0, *), let presenter = advancedThemeTopPresenter(presenterImpl?()) else {
+    let openColorPicker: (ViewController?, UIColor, @escaping (String, Bool) -> Void) -> Void = { sourceController, initialColor, apply in
+        guard #available(iOS 15.0, *), let presenter = advancedThemeTopPresenter(sourceController ?? presenterImpl?()) else {
             return
         }
         let picker = UIColorPickerViewController()
@@ -1165,7 +1180,7 @@ public func advancedThemeEditorController(context: AccountContext, theme: Presen
             return
         }
         model.pushUndo()
-        openColorPicker(advancedThemeColor(value) ?? .clear, { newValue, continuously in
+        openColorPicker(nil, advancedThemeColor(value) ?? .clear, { newValue, continuously in
             if continuously {
                 model.setValueDeferred(newValue, at: index)
             } else if !model.setValue(newValue, at: index, recordUndo: false) {
@@ -1191,7 +1206,7 @@ public func advancedThemeEditorController(context: AccountContext, theme: Presen
     }, editPaletteColor: { value in
         model.pushUndo()
         var currentValue = value
-        openColorPicker(advancedThemeColor(value) ?? .clear, { newValue, continuously in
+        openColorPicker(nil, advancedThemeColor(value) ?? .clear, { newValue, continuously in
             if continuously {
                 return
             }
@@ -1237,8 +1252,9 @@ public func advancedThemeEditorController(context: AccountContext, theme: Presen
     return controller
 }
 
-private func advancedThemeGroupController(context: AccountContext, model: AdvancedThemeEditorModel, group: String, presentAlert: @escaping (String) -> Void, openColorPicker: @escaping (UIColor, @escaping (String, Bool) -> Void) -> Void) -> ViewController? {
+private func advancedThemeGroupController(context: AccountContext, model: AdvancedThemeEditorModel, group: String, presentAlert: @escaping (String) -> Void, openColorPicker: @escaping (ViewController?, UIColor, @escaping (String, Bool) -> Void) -> Void) -> ViewController? {
     var dismissImpl: (() -> Void)?
+    var sourceControllerImpl: (() -> ViewController?)?
 
     let arguments = AdvancedThemeEditorArguments(context: context, perform: { _ in
     }, editColor: { index in
@@ -1246,7 +1262,7 @@ private func advancedThemeGroupController(context: AccountContext, model: Advanc
             return
         }
         model.pushUndo()
-        openColorPicker(advancedThemeColor(value) ?? .clear, { newValue, continuously in
+        openColorPicker(sourceControllerImpl?(), advancedThemeColor(value) ?? .clear, { newValue, continuously in
             if continuously {
                 model.setValueDeferred(newValue, at: index)
             } else if !model.setValue(newValue, at: index, recordUndo: false) {
@@ -1287,6 +1303,9 @@ private func advancedThemeGroupController(context: AccountContext, model: Advanc
     let controller = ItemListController(context: context, state: signal)
     dismissImpl = { [weak controller] in
         let _ = controller?.dismiss()
+    }
+    sourceControllerImpl = { [weak controller] in
+        return controller
     }
     return controller
 }
