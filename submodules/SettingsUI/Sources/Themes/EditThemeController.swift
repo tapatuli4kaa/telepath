@@ -20,14 +20,16 @@ private final class EditThemeControllerArguments {
     let context: AccountContext
     let updateState: ((EditThemeControllerState) -> EditThemeControllerState) -> Void
     let openColors: () -> Void
+    let openAdvancedEditor: () -> Void
     let openFile: () -> Void
     let toggleDark: () -> Void
     let convertToPresetTheme: () -> Void
     
-    init(context: AccountContext, updateState: @escaping ((EditThemeControllerState) -> EditThemeControllerState) -> Void, openColors: @escaping () -> Void, openFile: @escaping () -> Void, toggleDark: @escaping () -> Void, convertToPresetTheme: @escaping () -> Void) {
+    init(context: AccountContext, updateState: @escaping ((EditThemeControllerState) -> EditThemeControllerState) -> Void, openColors: @escaping () -> Void, openAdvancedEditor: @escaping () -> Void, openFile: @escaping () -> Void, toggleDark: @escaping () -> Void, convertToPresetTheme: @escaping () -> Void) {
         self.context = context
         self.updateState = updateState
         self.openColors = openColors
+        self.openAdvancedEditor = openAdvancedEditor
         self.openFile = openFile
         self.toggleDark = toggleDark
         self.convertToPresetTheme = convertToPresetTheme
@@ -59,6 +61,7 @@ private enum EditThemeControllerEntry: ItemListNodeEntry {
     case chatPreviewHeader(PresentationTheme, String)
     case chatPreview(PresentationTheme, PresentationTheme, TelegramWallpaper, PresentationFontSize, PresentationChatBubbleCorners, PresentationStrings, PresentationDateTimeFormat, PresentationPersonNameOrder, [ChatPreviewMessageItem])
     case changeColors(PresentationTheme, String)
+    case advancedEditor(PresentationTheme, String)
     case toggleDark(PresentationTheme, String)
     case convertToPresetTheme(PresentationTheme, String)
     case uploadTheme(PresentationTheme, String)
@@ -68,7 +71,7 @@ private enum EditThemeControllerEntry: ItemListNodeEntry {
         switch self {
             case .title, .slug, .slugInfo:
                 return EditThemeControllerSection.info.rawValue
-            case .chatPreviewHeader, .chatPreview, .changeColors, .toggleDark, .convertToPresetTheme, .uploadTheme, .uploadInfo:
+            case .chatPreviewHeader, .chatPreview, .changeColors, .advancedEditor, .toggleDark, .convertToPresetTheme, .uploadTheme, .uploadInfo:
                 return EditThemeControllerSection.chatPreview.rawValue
         }
     }
@@ -87,14 +90,16 @@ private enum EditThemeControllerEntry: ItemListNodeEntry {
                 return 4
             case .changeColors:
                 return 5
-            case .toggleDark:
+            case .advancedEditor:
                 return 6
-            case .convertToPresetTheme:
+            case .toggleDark:
                 return 7
-            case .uploadTheme:
+            case .convertToPresetTheme:
                 return 8
-            case .uploadInfo:
+            case .uploadTheme:
                 return 9
+            case .uploadInfo:
+                return 10
         }
     }
     
@@ -132,6 +137,12 @@ private enum EditThemeControllerEntry: ItemListNodeEntry {
                 }
             case let .changeColors(lhsTheme, lhsText):
                 if case let .changeColors(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
+                    return true
+                } else {
+                    return false
+                }
+            case let .advancedEditor(lhsTheme, lhsText):
+                if case let .advancedEditor(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
                     return true
                 } else {
                     return false
@@ -199,6 +210,10 @@ private enum EditThemeControllerEntry: ItemListNodeEntry {
             case let .changeColors(_, text):
                 return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                     arguments.openColors()
+                })
+            case let .advancedEditor(_, text):
+                return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                    arguments.openAdvancedEditor()
                 })
             case let .toggleDark(_, text):
                 return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
@@ -287,6 +302,7 @@ private func editThemeControllerEntries(presentationData: PresentationData, stat
     entries.append(.chatPreview(presentationData.theme, previewTheme, previewTheme.chat.defaultWallpaper, presentationData.chatFontSize, presentationData.chatBubbleCorners, presentationData.strings, presentationData.dateTimeFormat, presentationData.nameDisplayOrder, [ChatPreviewMessageItem(outgoing: false, reply: (previewIncomingReplyName, previewIncomingReplyText), text: previewIncomingText, nameColor: .preset(.blue), backgroundEmojiId: nil), ChatPreviewMessageItem(outgoing: true, reply: nil, text: previewOutgoingText, nameColor: .preset(.blue), backgroundEmojiId: nil)]))
     
     entries.append(.changeColors(presentationData.theme, presentationData.strings.EditTheme_ChangeColors))
+    entries.append(.advancedEditor(presentationData.theme, "Расширенный редактор (все цвета)"))
     if hasSettings {
         if previewTheme.overallDarkAppearance {
 //            entries.append(.toggleDark(presentationData.theme, "Toggle Base Theme"))
@@ -397,6 +413,24 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
                 controller?.dismiss()
             }
             pushControllerImpl?(controller)
+        })
+    }, openAdvancedEditor: {
+        let _ = (previewThemePromise.get()
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { theme in
+            let title = stateValue.with { $0.title }
+            let controller = advancedThemeEditorController(context: context, theme: theme, themeTitle: title, updated: { updatedTheme in
+                previewThemePromise.set(.single(updatedTheme))
+                settingsPromise.set(.single(nil))
+                updateState { current in
+                    var state = current
+                    state.updatedTheme = updatedTheme
+                    return state
+                }
+            })
+            if let controller = controller {
+                pushControllerImpl?(controller)
+            }
         })
     }, openFile: {
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }

@@ -46,6 +46,7 @@ private final class ThemeSettingsControllerArguments {
     let editTheme: (PresentationCloudTheme) -> Void
     let themeContextAction: (Bool, PresentationThemeReference, ASDisplayNode, ContextGesture?) -> Void
     let colorContextAction: (Bool, PresentationThemeReference, ThemeSettingsColorOption?, ASDisplayNode, ContextGesture?) -> Void
+    var openTelepathThemeEditor: () -> Void = {}
     
     init(
         context: AccountContext,
@@ -130,6 +131,7 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
     case themes(PresentationTheme, PresentationStrings, [PresentationThemeReference], PresentationThemeReference, Bool, Bool, [String: [StickerPackItem]], [Int64: PresentationThemeAccentColor], [Int64: TelegramWallpaper])
     case chatTheme(PresentationTheme, String)
     case wallpaper(PresentationTheme, String)
+    case telepathThemeEditor(PresentationTheme, String)
     case nameColor(PresentationTheme, String, String, PeerNameColors.Colors?, PeerNameColors.Colors?)
     case bubbleMode(PresentationTheme, String, Bool)
     case autoNight(PresentationTheme, String, Bool, Bool)
@@ -147,7 +149,7 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
     
     var section: ItemListSectionId {
         switch self {
-        case .themeListHeader, .chatPreview, .themes, .chatTheme, .wallpaper, .nameColor:
+        case .themeListHeader, .chatPreview, .themes, .chatTheme, .wallpaper, .telepathThemeEditor, .nameColor:
                 return ThemeSettingsControllerSection.chatPreview.rawValue
             case .bubbleMode, .autoNight, .autoNightTheme:
                 return ThemeSettingsControllerSection.nightMode.rawValue
@@ -174,34 +176,36 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
             return 3
         case .wallpaper:
             return 4
-        case .nameColor:
+        case .telepathThemeEditor:
             return 5
-        case .bubbleMode:
+        case .nameColor:
             return 6
-        case .autoNight:
+        case .bubbleMode:
             return 7
-        case .autoNightTheme:
+        case .autoNight:
             return 8
-        case .textSize:
+        case .autoNightTheme:
             return 9
-        case .bubbleSettings:
+        case .textSize:
             return 10
-        case .powerSaving:
+        case .bubbleSettings:
             return 11
-        case .stickersAndEmoji:
+        case .powerSaving:
             return 12
-        case .iconHeader:
+        case .stickersAndEmoji:
             return 13
-        case .iconItem:
+        case .iconHeader:
             return 14
-        case .otherHeader:
+        case .iconItem:
             return 15
-        case .sendWithCmdEnter:
+        case .otherHeader:
             return 16
-        case .showNextMediaOnTap:
+        case .sendWithCmdEnter:
             return 17
-        case .showNextMediaOnTapInfo:
+        case .showNextMediaOnTap:
             return 18
+        case .showNextMediaOnTapInfo:
+            return 19
         }
     }
     
@@ -227,6 +231,12 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                 }
             case let .wallpaper(lhsTheme, lhsText):
                 if case let .wallpaper(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
+                    return true
+                } else {
+                    return false
+                }
+            case let .telepathThemeEditor(lhsTheme, lhsText):
+                if case let .telepathThemeEditor(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
                     return true
                 } else {
                     return false
@@ -349,6 +359,10 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, label: "", sectionId: self.section, style: .blocks, action: {
                     arguments.openWallpaperSettings()
                 })
+            case let .telepathThemeEditor(_, text):
+                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, label: "", sectionId: self.section, style: .blocks, action: {
+                    arguments.openTelepathThemeEditor()
+                })
             case let .nameColor(_, text, _, nameColor, profileColor):
                 var colors: [PeerNameColors.Colors] = []
                 if let nameColor {
@@ -460,6 +474,7 @@ private func themeSettingsControllerEntries(
         entries.append(.chatTheme(presentationData.theme, strings.Settings_ChatThemes))
         entries.append(.wallpaper(presentationData.theme, strings.Settings_ChatBackground))
     }
+    entries.append(.telepathThemeEditor(presentationData.theme, "Редактор темы (все цвета)"))
     
     let colors: PeerNameColors.Colors
     switch nameColor {
@@ -1195,6 +1210,20 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
     
     let controller = ThemeSettingsControllerImpl(context: context, state: signal)
     controller.alwaysSynchronous = true
+    arguments.openTelepathThemeEditor = {
+        let editor = editThemeController(context: context, mode: .create(nil, nil), navigateToChat: { peerId in
+            let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+            |> deliverOnMainQueue).start(next: { peer in
+                guard let peer = peer else {
+                    return
+                }
+                if let navigationController = getNavigationControllerImpl?() {
+                    context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer)))
+                }
+            })
+        })
+        pushControllerImpl?(editor)
+    }
     pushControllerImpl = { [weak controller] c in
         (controller?.navigationController as? NavigationController)?.pushViewController(c)
     }
