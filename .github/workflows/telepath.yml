@@ -1,0 +1,86 @@
+name: telepath ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 360
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: free disk space
+        run: |
+          df -h /
+          for x in /Applications/Xcode_*.app; do
+            case "$x" in */Xcode_27.1.app) ;; *) [ -L "$x" ] || sudo rm -rf "$x" ;; esac
+          done
+          xcrun simctl runtime delete all 2>/dev/null || true
+          sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes/* ~/Library/Developer/CoreSimulator ~/Library/Android /usr/local/share/dotnet ~/.dotnet || true
+          df -h /
+
+      - name: select xcode
+        run: |
+          XCODE_VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
+          xcodebuild -version
+
+      - name: canonical source directory
+        run: |
+          sudo mkdir -p /Users/Shared
+          sudo cp -R "$GITHUB_WORKSPACE" /Users/Shared/telegram-ios
+          sudo chown -R $(whoami) /Users/Shared/telegram-ios
+
+      - name: build
+        env:
+          TELEPATH_API_ID: ${{ secrets.TELEPATH_API_ID }}
+          TELEPATH_API_HASH: ${{ secrets.TELEPATH_API_HASH }}
+        run: |
+          set -e
+          cd /Users/Shared/telegram-ios
+          if [ -z "$TELEPATH_API_ID" ] || [ -z "$TELEPATH_API_HASH" ]; then
+            echo "::error::set TELEPATH_API_ID and TELEPATH_API_HASH repository secrets (my.telegram.org)"; exit 1
+          fi
+          sed -i '' "s/TELEPATH_API_ID/$TELEPATH_API_ID/; s/TELEPATH_API_HASH/$TELEPATH_API_HASH/" build-system/telepath-configuration.json
+
+          APP_VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["app"])')
+          BUILD_NUMBER=$(( $(cat build_number_offset) + ${{ github.run_number }} ))
+          echo "APP_VERSION=$APP_VERSION" >> $GITHUB_ENV
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> $GITHUB_ENV
+
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot=/private/var/tmp/_bazel_containerhost \
+            build \
+            --configurationPath=build-system/telepath-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber="$BUILD_NUMBER"
+
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
+            cp "$f" "$GITHUB_WORKSPACE/out/Telepath.ipa"
+          done
+          ls -la "$GITHUB_WORKSPACE/out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Telepath-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}
+          path: out/Telepath.ipa
+          retention-days: 30
+
+      - name: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "build-$BUILD_NUMBER" out/Telepath.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Telepath $APP_VERSION ($BUILD_NUMBER)" \
+            --notes "self-signed build: re-sign with sideloadly or altstore before installing"
