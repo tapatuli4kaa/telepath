@@ -298,17 +298,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     private let firebaseRequestVerificationSecretStream = Promise<[String: String]>([:])
     
+    private var sharedContainerIdentifier: String?
+    private var launchStorageError: String?
+
     private var urlSessions: [URLSession] = []
     private func urlSession(identifier: String) -> URLSession {
         if let existingSession = self.urlSessions.first(where: { $0.configuration.identifier == identifier }) {
             return existingSession
         }
         
-        let baseAppBundleId = Bundle.main.bundleIdentifier!
-        let appGroupName = "group.\(baseAppBundleId)"
-
         let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
-        configuration.sharedContainerIdentifier = appGroupName
+        configuration.sharedContainerIdentifier = self.sharedContainerIdentifier
         configuration.isDiscretionary = false
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
         self.urlSessions.append(session)
@@ -561,11 +561,39 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         
         let baseAppBundleId = Bundle.main.bundleIdentifier!
         let appGroupName = "group.\(baseAppBundleId)"
-        try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
+        let sharedUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+        // Keep the database and its credentials together across re-signs. Opening a new
+        // account store can reset local wallet secrets belonging to the existing store.
+        let storageKey = "TelepathUsesPrivateStorage"
+        let previousMode = UserDefaults.standard.object(forKey: storageKey) as? Bool
+        let usePrivateStorage = previousMode ?? (sharedUrl == nil)
+        let appGroupUrl: URL
+        if usePrivateStorage {
+            do {
+                let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                // performAppGroupUpgrades removes unrelated directories under its base.
+                appGroupUrl = support.appendingPathComponent("Telepath", isDirectory: true)
+                NSLog("Telepath: using app-private storage")
+            } catch {
+                self.launchStorageError = "Telepath could not open Application Support. Check available storage and restart the app."
+                return true
+            }
+        } else if let sharedUrl {
+            appGroupUrl = sharedUrl
+            self.sharedContainerIdentifier = appGroupName
+        } else {
+            self.launchStorageError = "Telepath cannot access its existing data. Re-sign with access to the App Group \(appGroupName)."
+            return true
+        }
+        try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(
+            appGroupIdentifier: appGroupName,
+            processRole: .mainApp,
+            biometricKeychainService: walletBiometricKeychainService,
+            usePrivateKeychain: usePrivateStorage
+        ), privateAccessGroup: {
             BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
         })
-        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
-        
+
         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
         self.buildConfig = buildConfig
         let signatureDict = BuildConfigExtra.signatureDict()
@@ -687,11 +715,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             networkEngineFactory: RustNetworkEngineFactory()
         )
         
-        guard let appGroupUrl = maybeAppGroupUrl else {
-            self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
-            return true
-        }
-        
         var isDebugConfiguration = false
         #if DEBUG
         isDebugConfiguration = true
@@ -717,7 +740,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         } else {
             rootPath = rootPathForBasePath(appGroupUrl.path)
         }
+        // The key file must be writable before BuildConfig generates encryption parameters.
+        // performAppGroupUpgrades creates this directory asynchronously.
+        do {
+            try FileManager.default.createDirectory(atPath: rootPath, withIntermediateDirectories: true)
+        } catch {
+            self.launchStorageError = "Telepath could not create its data directory. Check available storage and restart the app."
+            return true
+        }
         if !isUITest {
+            UserDefaults.standard.set(usePrivateStorage, forKey: storageKey)
             performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
         }
         
@@ -1910,6 +1942,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
 
         self.mainWindow?.updateDeviceMetrics()
         self.window?.makeKeyAndVisible()
+
+        if let message = self.launchStorageError {
+            let alert = UIAlertController(title: "Telepath", message: message, preferredStyle: .alert)
+            self.mainWindow?.presentNative(alert)
+            return
+        }
 
         for context in connectionOptions.urlContexts {
             let url = context.url
