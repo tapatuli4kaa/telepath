@@ -1941,7 +1941,11 @@ public func peerInfoScreenData(
                 requestsStatePromise.get(),
                 hasStories,
                 accountIsPremium,
-                context.engine.peers.recommendedChannels(peerId: peerId),
+                // Telepath: "Disable similar channels" hides them in the profile too.
+                combineLatest(context.engine.peers.recommendedChannels(peerId: peerId), TelepathFlags.disableSimilarChannelsSignal)
+                |> map { channels, disabled -> RecommendedChannels? in
+                    return disabled ? nil : channels
+                },
                 hasSavedMessages,
                 hasSavedMessagesChats,
                 hasSavedMessageTags,

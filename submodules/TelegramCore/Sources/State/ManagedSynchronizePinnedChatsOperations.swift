@@ -136,7 +136,9 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                 return peerId.namespace != Namespaces.Peer.SecretChat
         }
     }
-    let localItemIds = transaction.getPinnedItemIds(groupId: groupId)
+    // Telepath: chats pinned past the server limit stay out of the sync and are merged back
+    // into the stored list at the end.
+    let localItemIds = TelepathLocalPinnedChats.serverItemIds(transaction: transaction, groupId: groupId, itemIds: transaction.getPinnedItemIds(groupId: groupId))
     let localItemIdsWithoutSecretChats = localItemIds.filter { item in
         switch item {
             case let .peer(peerId):
@@ -257,7 +259,7 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
             }, postbox: postbox, source: .network(network), accountPeerId: accountPeerId, parsedPeers: parsedPeers, storeMessages: storeMessages, resolveThreads: false, { transaction, additionalPeers, additionalMessages -> Signal<Void, NoError> in
                 updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsedPeers.union(with: additionalPeers))
                 
-                transaction.setPinnedItemIds(groupId: groupId, itemIds: resultingItemIds)
+                transaction.setPinnedItemIds(groupId: groupId, itemIds: TelepathLocalPinnedChats.merging(transaction: transaction, groupId: groupId, serverItemIds: resultingItemIds))
                 
                 transaction.updateCurrentPeerNotificationSettings(notificationSettings)
                 

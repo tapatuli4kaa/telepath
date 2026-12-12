@@ -59,12 +59,21 @@ extension ReplayContext {
                             if !currentItemIds.contains(.peer(peerId)) {
                                 currentItemIds.insert(.peer(peerId), at: 0)
                                 transaction.setPinnedItemIds(groupId: groupId, itemIds: currentItemIds)
+                            } else {
+                                // Telepath: pinned on the server now (from another device), so it
+                                // is no longer a local-only pin.
+                                TelepathLocalPinnedChats.remove(transaction: transaction, groupId: groupId, peerId: peerId)
                             }
                         }
                 }
             case let .unpin(itemId):
                 switch itemId {
                     case let .peer(peerId):
+                        if TelepathLocalPinnedChats.isLocal(transaction: transaction, groupId: groupId, itemId: .peer(peerId)) {
+                            // Telepath: the server does not know about this pin, so its unpin
+                            // is not about it.
+                            break
+                        }
                         var currentItemIds = transaction.getPinnedItemIds(groupId: groupId)
                         if let index = currentItemIds.firstIndex(of: .peer(peerId)) {
                             currentItemIds.remove(at: index)
@@ -74,7 +83,8 @@ extension ReplayContext {
                         }
                 }
             case let .reorder(itemIds):
-                let currentItemIds = transaction.getPinnedItemIds(groupId: groupId)
+                // Telepath: the server reorders its own pins; local-only ones keep their places.
+                let currentItemIds = TelepathLocalPinnedChats.serverItemIds(transaction: transaction, groupId: groupId, itemIds: transaction.getPinnedItemIds(groupId: groupId))
                 if Set(itemIds) == Set(currentItemIds) {
                     // A queued local pinned change (a reorder) is kept, its base moved to the pushed order (M6b).
                     // Guarded by the pinned lists' writes answered since the batch's state was read (owner, 2026-11-05:

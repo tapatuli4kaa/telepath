@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import SwiftSignalKit
 import TelegramCore
+import TelegramPresentationData
 import AsyncDisplayKit
 import Display
 import AccountContext
@@ -57,14 +58,20 @@ extension ChatControllerImpl {
                         effect: nil,
                         textIsAboveMedia: isCaptionAbove
                     )
-                    self.enqueuePreparedMediaMessages(
-                        messages,
-                        count: 1,
-                        silentPosting: silentPosting,
-                        scheduleTime: scheduleTime == 0 ? nil : scheduleTime,
-                        replyToSubject: nil,
-                        parameters: parameters
-                    )
+                    // Telepath: "confirm before sending" GIFs (settings ▸ stickers, emoji & keyboard).
+                    self.telepathConfirmMediaSending(enabled: TelepathFlags.confirmBeforeSendingGIFs, text: TelepathStrings(self.presentationData.strings).stickersConfirmGif) { [weak self] in
+                        guard let self else {
+                            return
+                        }
+                        self.enqueuePreparedMediaMessages(
+                            messages,
+                            count: 1,
+                            silentPosting: silentPosting,
+                            scheduleTime: scheduleTime == 0 ? nil : scheduleTime,
+                            replyToSubject: nil,
+                            parameters: parameters
+                        )
+                    }
                 },
                 present: { [weak self] c, _ in
                     c.navigationPresentation = .flatModal
@@ -114,17 +121,23 @@ extension ChatControllerImpl {
                     effect: nil,
                     textIsAboveMedia: isCaptionAbove
                 )
-                self.enqueueMediaMessages(
-                    fromGallery: false,
-                    signals: signals,
-                    originalMediaReference: file.abstract,
-                    silentPosting: silentPosting,
-                    scheduleTime: scheduleTime == 0 ? nil : scheduleTime,
-                    replyToSubject: nil,
-                    parameters: parameters,
-                    getAnimatedTransitionSource: nil,
-                    completion: {}
-                )
+                // Telepath: "confirm before sending" GIFs (settings ▸ stickers, emoji & keyboard).
+                self.telepathConfirmMediaSending(enabled: TelepathFlags.confirmBeforeSendingGIFs, text: TelepathStrings(self.presentationData.strings).stickersConfirmGif) { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    self.enqueueMediaMessages(
+                        fromGallery: false,
+                        signals: signals,
+                        originalMediaReference: file.abstract,
+                        silentPosting: silentPosting,
+                        scheduleTime: scheduleTime == 0 ? nil : scheduleTime,
+                        replyToSubject: nil,
+                        parameters: parameters,
+                        getAnimatedTransitionSource: nil,
+                        completion: {}
+                    )
+                }
             },
             present: { [weak self] c, a in
                 c.navigationPresentation = .flatModal

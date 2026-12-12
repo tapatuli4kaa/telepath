@@ -77,6 +77,48 @@ public let chatTextInputMinFontSize: CGFloat = 5.0
 
 private let minInputFontSize = chatTextInputMinFontSize
 
+// Telepath: the recording button (settings ▸ stickers, emoji & keyboard) offers voice notes, round videos, or both.
+// neither one takes the button away; exactly one pins it to that kind, so a tap does not switch it.
+private var telepathRecordingButtonEnabled: Bool {
+    return TelepathFlags.voiceRecordingButton || TelepathFlags.roundVideoRecordingButton
+}
+
+private var telepathCanSwitchRecordingMode: Bool {
+    return TelepathFlags.voiceRecordingButton && TelepathFlags.roundVideoRecordingButton
+}
+
+// Telepath: nil while both kinds are offered and the saved mode decides; otherwise whether the one offered is video.
+private var telepathForcedRecordingIsVideo: Bool? {
+    if telepathCanSwitchRecordingMode {
+        return nil
+    }
+    return TelepathFlags.roundVideoRecordingButton
+}
+
+// Telepath: the input panel's accessory buttons the user switched off. the keyboard return button stays while the
+// emoji panel is open.
+private func telepathVisibleInputAccessories(_ items: [ChatTextInputAccessoryItem]) -> [ChatTextInputAccessoryItem] {
+    return items.filter { item in
+        switch item {
+        case .commands:
+            return TelepathFlags.keyboardCommandsButton
+        case .messageAutoremoveTimeout:
+            return TelepathFlags.keyboardTTLButton
+        case .gift:
+            return TelepathFlags.keyboardGiftButton
+        case let .input(_, mode):
+            return mode == .keyboard || TelepathFlags.keyboardEmojiButton
+        default:
+            return true
+        }
+    }
+}
+
+// Telepath: the send-as avatar, unless switched off.
+private func telepathHasSendAsButton(_ interfaceState: ChatPresentationInterfaceState) -> Bool {
+    return !TelepathFlags.hideSendAsButton && interfaceState.editMessageState == nil && !(interfaceState.sendAsPeers?.isEmpty ?? true)
+}
+
 /// Whether the panel's own recognizer takes a tap on the input field: before the input node loads (the tap loads and
 /// focuses it), and while sending text is restricted, when the input node is disabled and the tap answers with the
 /// boost-to-unrestrict sheet or the restriction tooltip. An enabled input node takes its own taps, and the touch-down
@@ -404,6 +446,11 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     public var isAIEnabled: Bool = false
 
+    // Telepath: dictation's Enhance goes with the composer's AI button (settings ▸ stickers, emoji & keyboard).
+    var isDictationEnhanceEnabled: Bool {
+        return self.isAIEnabled && TelepathFlags.keyboardAIEditorButton
+    }
+
     /// A control floating over the panel (the dictation's Enhance control), in the panel: the chat lines its own
     /// floating buttons up with it.
     public var floatingControlFrame: CGRect? {
@@ -589,7 +636,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         if self.ignoreInputStateUpdates {
             return
         }
-        
+        // Telepath: the accessory buttons switched off in settings.
+        let accessoryItems = telepathVisibleInputAccessories(accessoryItems)
+
         self.ignoreChatInputTextNodeDidUpdateText = true
         defer {
             self.ignoreChatInputTextNodeDidUpdateText = false
@@ -1055,12 +1104,16 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                     return
                 }
                 strongSelf.locksRecordingOnStart = false
-                let isVideo: Bool
+                var isVideo: Bool
                 switch presentationInterfaceState.interfaceState.mediaRecordingMode {
                     case .audio:
                         isVideo = false
                     case .video:
                         isVideo = true
+                }
+                // Telepath: the one recording kind offered, when only one is.
+                if let forcedIsVideo = telepathForcedRecordingIsVideo {
+                    isVideo = forcedIsVideo
                 }
                 interfaceInteraction.beginMediaRecording(isVideo)
             }
@@ -1120,6 +1173,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         self.mediaActionButtons.micButton.switchMode = { [weak self] in
             if let strongSelf = self, let interfaceInteraction = strongSelf.interfaceInteraction {
+                // Telepath: with only one recording kind offered a tap does not switch to the other.
+                guard telepathCanSwitchRecordingMode else {
+                    return
+                }
                 interfaceInteraction.switchMediaRecordingMode()
             }
         }
@@ -1667,8 +1724,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     private func calculateTextFieldMetrics(width: CGFloat, sendActionControlsWidth: CGFloat, maxHeight: CGFloat, metrics: LayoutMetrics, bottomInset: CGFloat, interfaceState: ChatPresentationInterfaceState) -> (accessoryButtonsWidth: CGFloat, textFieldHeight: CGFloat, isOverflow: Bool) {
         let maxHeight = max(maxHeight, 40.0)
+        // Telepath: measured again below, with the attach button switched off.
+        self.telepathAIUsesAttachmentSlot = false
         
-        let textFieldInsets = self.textFieldInsets(metrics: metrics, bottomInset: bottomInset)
+        var textFieldInsets = self.textFieldInsets(metrics: metrics, bottomInset: bottomInset)
         let fieldMaxHeight = self.textFieldMaxHeight(maxHeight, metrics: metrics, bottomInset: bottomInset)
         
         var accessoryButtonsWidth: CGFloat = 0.0
@@ -1702,10 +1761,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             }
         }
         
-        var hasSendAsButton = false
-        if let sendAsPeers = interfaceState.sendAsPeers, !sendAsPeers.isEmpty && interfaceState.editMessageState == nil {
-            hasSendAsButton = true
-        }
+        // Telepath: the send-as avatar can be switched off.
+        let hasSendAsButton = telepathHasSendAsButton(interfaceState)
         
         var actualTextInputViewInternalInsets = self.textInputViewInternalInsets
         if self.isAgentLayout {
@@ -1715,17 +1772,27 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             actualTextInputViewInternalInsets.left += 31.0
         }
         
+        let maxNumberOfLines = max(1, min(12, (Int(fieldMaxHeight - 11.0) - 33) / 22))
+        let updatedMaxHeight = (CGFloat(maxNumberOfLines) * (22.0 + 2.0) + 10.0)
         var textFieldHeight: CGFloat
         var isOverflow = false
         if let richTextInputNode = self.richTextInputNode {
-            let maxTextWidth = width - textFieldInsets.left - textFieldInsets.right - actualTextInputViewInternalInsets.left - actualTextInputViewInternalInsets.right
-            let measuredHeight = richTextInputNode.textHeightForWidth(maxTextWidth, rightInset: textInputViewRealInsets.right)
+            var maxTextWidth = width - textFieldInsets.left - textFieldInsets.right - actualTextInputViewInternalInsets.left - actualTextInputViewInternalInsets.right
+            var measuredHeight = richTextInputNode.textHeightForWidth(maxTextWidth, rightInset: textInputViewRealInsets.right)
+            // Telepath: with the attach button switched off the AI button takes its slot once the text reaches
+            // three lines. Measured without the slot first, so reserving it does not itself wrap the text.
+            if !self.telepathShowsAttachButton, self.isAIEnabled, TelepathFlags.keyboardAIEditorButton, !richTextInputNode.inputContentIsEmptyWhitespaceTrimmed {
+                let threeLineHeight = self.threeLineFieldHeight(forWidth: width, node: richTextInputNode, metrics: metrics, bottomInset: bottomInset, textFieldInsets: textFieldInsets) - textFieldInsets.bottom - actualTextInputViewInternalInsets.top - actualTextInputViewInternalInsets.bottom
+                if min(ceil(measuredHeight), updatedMaxHeight) >= threeLineHeight - 0.5 {
+                    self.telepathAIUsesAttachmentSlot = true
+                    let updatedInsets = self.textFieldInsets(metrics: metrics, bottomInset: bottomInset)
+                    maxTextWidth -= updatedInsets.left - textFieldInsets.left
+                    textFieldInsets = updatedInsets
+                    measuredHeight = richTextInputNode.textHeightForWidth(maxTextWidth, rightInset: textInputViewRealInsets.right)
+                }
+            }
             
             let unboundTextFieldHeight = max(textFieldMinHeight, ceil(measuredHeight))
-            
-            let maxNumberOfLines = max(1, min(12, (Int(fieldMaxHeight - 11.0) - 33) / 22))
-            
-            let updatedMaxHeight = (CGFloat(maxNumberOfLines) * (22.0 + 2.0) + 10.0)
             
             textFieldHeight = max(textFieldMinHeight, unboundTextFieldHeight)
             if let floor = self.dictationStorage?.textFieldHeightFloor {
@@ -1741,6 +1808,18 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         return (accessoryButtonsWidth, textFieldHeight, isOverflow)
     }
     
+    // Telepath: the attach button can be switched off (settings ▸ stickers, emoji & keyboard).
+    private var telepathShowsAttachButton: Bool {
+        return TelepathFlags.keyboardAttachButton || self.customLeftAction != nil
+    }
+
+    // Telepath: the AI button stands in the switched-off attach button's slot.
+    private var telepathAIUsesAttachmentSlot = false
+
+    private var telepathHasAttachmentSlot: Bool {
+        return self.telepathShowsAttachButton || self.telepathAIUsesAttachmentSlot
+    }
+    
     private func textFieldInsets(metrics: LayoutMetrics, bottomInset: CGFloat) -> UIEdgeInsets {
         var insets = UIEdgeInsets(top: 0.0, left: 8.0, bottom: 0.0, right: 8.0)
         if self.isAgentLayout {
@@ -1748,7 +1827,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         if let customLeftAction = self.customLeftAction, case let .toggleExpanded(isVisible, _, _) = customLeftAction, !isVisible {
         } else if let customLeftAction = self.customLeftAction, case .empty = customLeftAction {
-        } else {
+        } else if self.telepathHasAttachmentSlot {
+            // Telepath: no room for a switched-off attach button.
             insets.left += 40.0 + 6.0
         }
         if let customSecondaryLeftAction = self.customSecondaryLeftAction {
@@ -2160,7 +2240,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         
         transition.updateAlpha(layer: self.attachmentButtonBackground.layer, alpha: attachmentButtonAlpha)
-        self.attachmentButton.isEnabled = isMediaEnabled && !isRecording
+        // Telepath: a switched-off attach button takes no taps.
+        self.attachmentButton.isEnabled = isMediaEnabled && !isRecording && self.telepathShowsAttachButton
         self.attachmentButton.accessibilityTraits = (!isSlowmodeActive || isMediaEnabled) ? [.button] : [.button, .notEnabled]
         // With a recorded voice message under preview the button shows a trash can and deletes the recording.
         if self.customLeftAction == nil && interfaceState.interfaceState.mediaDraftState != nil {
@@ -2168,7 +2249,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         } else {
             self.attachmentButton.accessibilityLabel = interfaceState.strings.VoiceOver_AttachMedia
         }
-        self.attachmentButtonDisabledNode.isHidden = !isSlowmodeActive || isMediaEnabled
+        self.attachmentButtonDisabledNode.isHidden = !isSlowmodeActive || isMediaEnabled || !self.telepathShowsAttachButton
         
         let canBypassRestrictions = canBypassRestrictions(chatPresentationInterfaceState: interfaceState)
         
@@ -2234,7 +2315,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         var menuButtonExpanded = false
         
         var shouldDisplayMenuButton = false
-        if interfaceState.hasBotCommands {
+        // Telepath: the bot commands button can be switched off.
+        if interfaceState.hasBotCommands && TelepathFlags.keyboardCommandsButton {
             shouldDisplayMenuButton = true
         } else if case .webView = interfaceState.botMenuButton {
             shouldDisplayMenuButton = true
@@ -2242,7 +2324,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         
         var displaySendAsAvatarButton = false
         let mediaRecordingState = interfaceState.inputTextPanelState.mediaRecordingState
-        if let sendAsPeers = interfaceState.sendAsPeers, !sendAsPeers.isEmpty && interfaceState.editMessageState == nil {
+        // Telepath: the send-as avatar can be switched off.
+        if telepathHasSendAsButton(interfaceState), let sendAsPeers = interfaceState.sendAsPeers {
             menuButtonExpanded = false
             displaySendAsAvatarButton = true
             
@@ -2842,10 +2925,12 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             animatedTransition = false
         }
         
+        // Telepath: the accessory buttons switched off in settings.
+        let accessoryItems = telepathVisibleInputAccessories(interfaceState.inputTextPanelState.accessoryItems)
         var updateAccessoryButtons = false
-        if self.presentationInterfaceState?.inputTextPanelState.accessoryItems.count == self.accessoryItemButtons.count {
-            for i in 0 ..< interfaceState.inputTextPanelState.accessoryItems.count {
-                if interfaceState.inputTextPanelState.accessoryItems[i] != self.accessoryItemButtons[i].0 {
+        if accessoryItems.count == self.accessoryItemButtons.count {
+            for i in 0 ..< accessoryItems.count {
+                if accessoryItems[i] != self.accessoryItemButtons[i].0 {
                     updateAccessoryButtons = true
                     break
                 }
@@ -2857,7 +2942,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         var removeAccessoryButtons: [AccessoryItemIconButton]?
         if updateAccessoryButtons {
             var updatedButtons: [(ChatTextInputAccessoryItem, AccessoryItemIconButton)] = []
-            for item in interfaceState.inputTextPanelState.accessoryItems {
+            for item in accessoryItems {
                 var itemAndButton: (ChatTextInputAccessoryItem, AccessoryItemIconButton)?
                 for i in 0 ..< self.accessoryItemButtons.count {
                     if self.accessoryItemButtons[i].0.key == item.key {
@@ -2922,7 +3007,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         let textInputBackgroundWidthOffset: CGFloat = 0.0
         var attachmentButtonX: CGFloat = hideOffset.x + leftInset + leftMenuInset + 8.0
         
-        var leftButtonsWidth: CGFloat = 40.0 + 6.0
+        // Telepath: no room for a switched-off attach button.
+        var leftButtonsWidth: CGFloat = self.telepathHasAttachmentSlot ? 46.0 : 0.0
         
         var settingsButtonSize: CGSize?
         if let customSecondaryLeftAction = self.customSecondaryLeftAction, case let .settings(_, action) = customSecondaryLeftAction {
@@ -2959,17 +3045,22 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             leftButtonsWidth += settingsButtonSize.width + 6.0
         }
         
-        if !displayMediaButton || mediaRecordingState != nil {
-            attachmentButtonX = -8.0 - leftButtonsWidth
+        if !displayMediaButton || mediaRecordingState != nil || !self.telepathHasAttachmentSlot {
+            attachmentButtonX = -8.0 - max(46.0, leftButtonsWidth)
         } else if let customLeftAction = self.customLeftAction, case let .toggleExpanded(isVisible, _, _) = customLeftAction, !isVisible {
-            attachmentButtonX = -8.0 - leftButtonsWidth
+            attachmentButtonX = -8.0 - max(46.0, leftButtonsWidth)
         } else if let customLeftAction = self.customLeftAction, case .empty = customLeftAction {
-            attachmentButtonX = -8.0 - leftButtonsWidth
+            attachmentButtonX = -8.0 - max(46.0, leftButtonsWidth)
         } else if isAgentLayout {
-            attachmentButtonX = -8.0 - leftButtonsWidth
+            attachmentButtonX = -8.0 - max(46.0, leftButtonsWidth)
         }
         
-        self.mediaActionButtons.micButton.updateMode(mode: interfaceState.interfaceState.mediaRecordingMode, animated: transition.isAnimated)
+        // Telepath: the button shows the one recording kind offered, when only one is.
+        var recordingButtonMode = interfaceState.interfaceState.mediaRecordingMode
+        if let forcedIsVideo = telepathForcedRecordingIsVideo {
+            recordingButtonMode = forcedIsVideo ? .video : .audio
+        }
+        self.mediaActionButtons.micButton.updateMode(mode: recordingButtonMode, animated: transition.isAnimated)
         
         // The layout below reserves the send slot and scales the send button in on exactly this condition.
         let sendButtonIsLaidOut = inputHasText || hasMediaDraft || hasForward || isEditingMedia
@@ -3111,7 +3202,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         // The field as it is over a voice draft (`voiceDraftTextWidthDelta`).
         var voiceDraftFieldInsets = textFieldInsets
-        if inputHasText || self.extendedSearchLayout || hasMediaDraft || hasForward || hasSlowmodeButton || isEditingMedia {
+        if !telepathRecordingButtonEnabled || inputHasText || self.extendedSearchLayout || hasMediaDraft || hasForward || hasSlowmodeButton || isEditingMedia {
+            // Telepath: without the recording button the send button's slot stays reserved.
         } else {
             if let customRightAction = self.customRightAction, case .empty = customRightAction {
                 textFieldInsets.right = 8.0
@@ -3770,10 +3862,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             })
         }
         
-        var hasSendAsButton = false
-        if let sendAsPeers = interfaceState.sendAsPeers, !sendAsPeers.isEmpty && interfaceState.editMessageState == nil {
-            hasSendAsButton = true
-        }
+        // Telepath: the send-as avatar can be switched off.
+        let hasSendAsButton = telepathHasSendAsButton(interfaceState)
         
         var actualTextInputViewInternalInsets = self.textInputViewInternalInsets
         if self.isAgentLayout {
@@ -4250,16 +4340,17 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         var isAIButtonVisible = false
         var attachmentPillHeight: CGFloat = 40.0
         let inputHasNonWhitespaceText = !(self.richTextInputNode?.inputContentIsEmptyWhitespaceTrimmed ?? true)
-        if self.isAIEnabled, inputHasNonWhitespaceText, !isDictating, !(self.dictationStorage?.hidesAttachmentAIButton ?? false), let node = self.richTextInputNode {
+        // Telepath: the AI editor button can be switched off; without the attach button it takes its 40pt slot.
+        if self.isAIEnabled, TelepathFlags.keyboardAIEditorButton, inputHasNonWhitespaceText, !isDictating, !(self.dictationStorage?.hidesAttachmentAIButton ?? false), let node = self.richTextInputNode {
             let threeLineHeight = self.threeLineFieldHeight(forWidth: baseWidth, node: node, metrics: metrics, bottomInset: bottomInset, textFieldInsets: textFieldInsets)
             if textInputHeight >= threeLineHeight - 0.5 {
                 isAIButtonVisible = true
-                attachmentPillHeight = threeLineHeight
+                attachmentPillHeight = self.telepathShowsAttachButton ? threeLineHeight : 40.0
             }
         }
 
         let attachmentButtonFrame = CGRect(origin: CGPoint(x: attachmentButtonX, y: textInputFrame.maxY - attachmentPillHeight), size: CGSize(width: 40.0, height: attachmentPillHeight))
-        attachmentButtonX += 40.0 + 6.0
+        attachmentButtonX += self.telepathHasAttachmentSlot ? 46.0 : 0.0
         // On the very curve its frame moves on (a custom spring stays that spring), as the field's glass.
         self.attachmentButtonBackground.update(size: attachmentButtonFrame.size, cornerRadius: 40.0 * 0.5, isDark: interfaceState.theme.overallDarkAppearance, tintColor: defaultGlassTintColor, isInteractive: true, transition: chatInputDictationComponentTransition(transition))
 
@@ -4272,8 +4363,13 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             transition.updateFrame(view: self.attachmentButtonIcon, frame: CGRect(origin: CGPoint(x: 0.0, y: attachmentButtonFrame.height - 40.0), size: CGSize(width: 40, height: 40)))
         }
 
+        // Telepath: a switched-off attach button is hidden; its glass stays while the AI button uses the slot.
+        transition.updateAlpha(layer: self.attachmentButton.layer, alpha: self.telepathShowsAttachButton ? 1.0 : 0.0)
+        transition.updateAlpha(layer: self.attachmentButtonIcon.layer, alpha: self.telepathShowsAttachButton ? 1.0 : 0.0)
+        transition.updateAlpha(layer: self.attachmentButtonBackground.layer, alpha: (self.telepathShowsAttachButton || isAIButtonVisible) ? attachmentButtonAlpha : 0.0)
+
         // AI button in the TOP 40x40 slot of the capsule (fades in with the 3-line rule).
-        if self.isAIEnabled {
+        if self.isAIEnabled && TelepathFlags.keyboardAIEditorButton {
             let aiButton: (button: HighlightTrackingButton, icon: UIImageView)
             if let current = self.attachmentAIButton {
                 aiButton = current
@@ -4316,7 +4412,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             aiButton.icon.removeFromSuperview()
         }
 
-        if let context = self.context, let interfaceState = self.presentationInterfaceState, let editMessageState = interfaceState.editMessageState, let updatedMediaReference = editMessageState.mediaReference {
+        // Telepath: no media thumbnail over a switched-off attach button.
+        if self.telepathShowsAttachButton, let context = self.context, let interfaceState = self.presentationInterfaceState, let editMessageState = interfaceState.editMessageState, let updatedMediaReference = editMessageState.mediaReference {
             let attachmentImageNode: TransformImageNode
             if let current = self.attachmentImageNode {
                 attachmentImageNode = current
@@ -5409,8 +5506,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         let blurTransitionOut: ComponentTransition = transition.isAnimated ? .easeInOut(duration: 0.18) : .immediate
         let sendButtonBlurOut: CGFloat = 4.0
         
-        var hideMicButton = false
-        var hideMicButtonBackground = false
+        // Telepath: the recording button can be switched off.
+        var hideMicButton = !telepathRecordingButtonEnabled
+        var hideMicButtonBackground = !telepathRecordingButtonEnabled
         
         if self.customRightAction != nil {
             self.mediaActionButtons.isHidden = true
@@ -5498,7 +5596,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             // screen (a pending forward, a media draft, a media edit): the mic/expand button is moved off screen
             // then, so it is the only way to send. Otherwise the button is laid out at scale 0.001, and making it
             // opaque would only let a hardware Return send through a button the user cannot see.
-            if hasText || (keepSendButtonEnabled && (sendButtonIsLaidOut || !mediaInputIsActive) && !hasSlowModeButton) {
+            // Telepath: without the recording button the send button takes its place.
+            if !telepathRecordingButtonEnabled || hasText || (keepSendButtonEnabled && (sendButtonIsLaidOut || !mediaInputIsActive) && !hasSlowModeButton) {
                 if self.sendActionButtons.sendContainerNode.alpha.isZero && self.rightSlowModeInset.isZero {
                     alphaTransition.updateAlpha(node: self.sendActionButtons.sendContainerNode, alpha: 1.0)
                     self.sendActionButtons.updateSendButtonGlassVisibility(true, transition: alphaTransition)
@@ -6712,7 +6811,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             return
         }
         
-        if let sendAsPeers = presentationInterfaceState.sendAsPeers, !sendAsPeers.isEmpty {
+        // Telepath: the send-as avatar can be switched off.
+        if telepathHasSendAsButton(presentationInterfaceState) {
             self.interfaceInteraction?.updateShowSendAsPeers { value in
                 return !value
             }
@@ -6745,7 +6845,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     /// is text + entities only, and, as in Telegram Android, the editor of rich blocks is not offered for it
     /// (issue #236; the edit itself never saves a caption as a rich message, `chatComposerEditRoute`).
     private func isExpandInputAvailable(_ interfaceState: ChatPresentationInterfaceState?) -> Bool {
-        guard self.enableRichTextInput && self.isAIEnabled else {
+        // Telepath: the expand (article) button can be switched off.
+        guard self.enableRichTextInput && self.isAIEnabled && !TelepathFlags.hideExpandInputButton else {
             return false
         }
         if case .media = interfaceState?.editMessageState?.content {

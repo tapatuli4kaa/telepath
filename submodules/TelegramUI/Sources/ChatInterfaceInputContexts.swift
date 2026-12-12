@@ -258,7 +258,8 @@ func inputTextPanelStateForChatPresentationInterfaceState(_ chatPresentationInte
                         accessoryItems.append(.input(isEnabled: true, inputMode: .stickers))
                     }
                 } else {
-                    stickersAreEmoji = stickersAreEmoji || hasForward
+                    // Telepath: "emoji tab first" opens the emoji tab, so the button shows the emoji icon.
+                    stickersAreEmoji = stickersAreEmoji || hasForward || TelepathFlags.emojiTabFirst
                     if stickersEnabled {
                         accessoryItems.append(.input(isEnabled: true, inputMode: stickersAreEmoji ? .emoji : .stickers))
                     } else {

@@ -146,6 +146,8 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
     public var emojiFile: TelegramMediaFile?
     public var telegramDice: TelegramMediaDice?
     public var emojiString: String?
+    // Telepath: the sticker size setting (settings ▸ stickers, emoji & keyboard), set by the message item.
+    public var sizeCoefficient: CGFloat = 1.0
     private let disposable = MetaDisposable()
     private let disposables = DisposableSet()
 
@@ -865,7 +867,8 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
     }
         
     override public func asyncLayout() -> (_ item: ChatMessageItem, _ params: ListViewItemLayoutParams, _ mergedTop: ChatMessageMerge, _ mergedBottom: ChatMessageMerge, _ dateHeaderAtBottom: ChatMessageHeaderSpec) -> (ListViewItemNodeLayout, (ListViewItemUpdateAnimation, ListViewItemApply, Bool) -> Void) {
-        var displaySize = CGSize(width: 180.0, height: 180.0)
+        // Telepath: the sticker size setting.
+        var displaySize = CGSize(width: 180.0 * self.sizeCoefficient, height: 180.0 * self.sizeCoefficient)
         let telegramFile = self.telegramFile
         let emojiFile = self.emojiFile
         let telegramDice = self.telegramDice
@@ -904,7 +907,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
             var imageBottomPadding: CGFloat = 0.0
             var imageHorizontalOffset: CGFloat = 0.0
             if !(telegramFile?.videoThumbnails.isEmpty ?? true) {
-                displaySize = CGSize(width: 240.0, height: 240.0)
+                displaySize = CGSize(width: 240.0 * self.sizeCoefficient, height: 240.0 * self.sizeCoefficient)
                 imageVerticalInset = -20.0
                 imageHorizontalOffset = 12.0
             }
@@ -1866,15 +1869,22 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
                     let dateAndStatusFrame = CGRect(origin: CGPoint(x: max(displayLeftInset, updatedImageFrame.maxX - dateAndStatusSize.width - 4.0), y: updatedImageFrame.maxY - dateAndStatusSize.height - 4.0 + imageBottomPadding), size: dateAndStatusSize)
                     animation.animator.updateFrame(layer: strongSelf.dateAndStatusNode.layer, frame: dateAndStatusFrame, completion: nil)
                     dateAndStatusApply(animation)
+                    var hideDateAndStatus = false
                     if case .customChatContents = item.associatedData.subject {
-                        strongSelf.dateAndStatusNode.isHidden = true
+                        hideDateAndStatus = true
                     } else if hidesStatusForBubbleless {
                         strongSelf.hidesStatusWithoutBubbles = true
-                        strongSelf.dateAndStatusNode.isHidden = true
+                        hideDateAndStatus = true
                     } else if strongSelf.hidesStatusWithoutBubbles {
                         strongSelf.hidesStatusWithoutBubbles = false
-                        strongSelf.dateAndStatusNode.isHidden = false
                     }
+                    // Telepath: "show timestamp" off drops the time over a sticker, unless it also carries
+                    // reactions or a reply count.
+                    if !TelepathFlags.stickerTimestamp && dateReactionsAndPeers.reactions.isEmpty && dateReplies == 0 {
+                        hideDateAndStatus = true
+                    }
+                    // Assigned both ways: the node is reused.
+                    strongSelf.dateAndStatusNode.isHidden = hideDateAndStatus
 
                     if needsReplyBackground {
                         if strongSelf.replyBackgroundContent == nil, let backgroundContent = item.controllerInteraction.presentationContext.backgroundNode?.makeBubbleBackground(for: .free) {

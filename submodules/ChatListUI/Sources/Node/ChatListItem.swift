@@ -1661,6 +1661,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     
     private var hierarchyTrackingLayer: HierarchyTrackingLayer?
     private var cachedDataDisposable = MetaDisposable()
+    // Telepath: the swipe actions follow Settings ▸ Chats & Channels; the row's full set is kept to filter it again.
+    private let telepathSwipeSettingsDisposable = MetaDisposable()
+    private var telepathRevealOptions: (left: [ItemListRevealOption], right: [ItemListRevealOption]) = ([], [])
     
     private var currentTextLeftCutout: CGFloat = 0.0
     private var currentMediaPreviewSpecs: [ContentImageSpec] = []
@@ -2085,10 +2088,41 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             self.avatarTapRecognizer = avatarTapRecognizer
             self.avatarNode.view.addGestureRecognizer(avatarTapRecognizer)
         }
+
+        // Telepath: re-filter the swipe actions when their settings change.
+        self.telepathSwipeSettingsDisposable.set((TelepathFlags.chatListSwipeSettings
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            self?.telepathUpdateRevealOptions(closeOpened: true)
+        }))
     }
 
     deinit {
         self.cachedDataDisposable.dispose()
+        // Telepath
+        self.telepathSwipeSettingsDisposable.dispose()
+    }
+
+    // Telepath: no swipe actions when they are off, and no delete action unless swiping to delete is on.
+    private func telepathUpdateRevealOptions(closeOpened: Bool = false) {
+        guard let item = self.item else {
+            return
+        }
+        if closeOpened && self.isDisplayingRevealedOptions {
+            self.setRevealOptionsOpened(false, animated: false)
+            self.revealOptionsInteractivelyClosed()
+        }
+        let options: (left: [ItemListRevealOption], right: [ItemListRevealOption])
+        if item.editing || !TelepathFlags.chatListSwipeOptions {
+            options = ([], [])
+        } else if !TelepathFlags.swipeToDeleteChat {
+            options = (
+                self.telepathRevealOptions.left.filter { $0.key != RevealOptionKey.delete.rawValue },
+                self.telepathRevealOptions.right.filter { $0.key != RevealOptionKey.delete.rawValue }
+            )
+        } else {
+            options = self.telepathRevealOptions
+        }
+        self.setRevealOptions(options, enableAnimations: item.context.sharedContext.energyUsageSettings.fullTranslucency)
     }
     
     override public func secondaryAction(at point: CGPoint) {
@@ -2291,7 +2325,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 }
             }
             
-            var avatarDiameter = min(60.0, floor(item.presentationData.fontSize.baseDisplaySize * 60.0 / 17.0))
+            // Telepath: smaller avatars in the compact chat list.
+            var avatarDiameter = min(60.0, floor(item.presentationData.fontSize.baseDisplaySize * 60.0 / 17.0)) / (TelepathFlags.compactChatList ? 1.5 : 1.0)
             
             if case let .peer(peerData) = item.content, let customMessageListData = peerData.customMessageListData, customMessageListData.commandPrefix != nil {
                 avatarDiameter = 40.0
@@ -2598,6 +2633,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         let currentCustomTextEntities = self.cachedCustomTextEntities
         
         return { [weak self] item, params, first, last, firstWithHeader, nextIsPinned, nextHasActiveRevealControls in
+            // Telepath: Settings ▸ Chats & Channels ▸ Compact Chat List.
+            let compactChatList = TelepathFlags.compactChatList
             let titleFont = Font.semibold(floor(item.presentationData.fontSize.itemListBaseFontSize * 16.0 / 17.0))
             let textFont = Font.regular(floor(item.presentationData.fontSize.itemListBaseFontSize * 15.0 / 17.0))
             let italicTextFont = Font.italic(floor(item.presentationData.fontSize.itemListBaseFontSize * 15.0 / 17.0))
@@ -2871,7 +2908,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             let enableChatListPhotos = true
             
             // if changed, adjust setupItem accordingly
-            var avatarDiameter = min(60.0, floor(item.presentationData.fontSize.baseDisplaySize * 60.0 / 17.0))
+            // Telepath: smaller avatars in the compact chat list.
+            var avatarDiameter = min(60.0, floor(item.presentationData.fontSize.baseDisplaySize * 60.0 / 17.0)) / (compactChatList ? 1.5 : 1.0)
             let avatarLeftEdgeInset: CGFloat = item.useCommunityViewLayout ? 10.0 : 16.0
             let avatarLeftInset: CGFloat
             
@@ -2964,7 +3002,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 useInlineAuthorPrefix = true
             }
             if !itemTags.isEmpty {
-                forumTopicData = nil
+                // Telepath: the compact list keeps the topic.
+                if !compactChatList {
+                    forumTopicData = nil
+                }
                 topForumTopicItems = []
                 
                 if case let .chat(itemPeer, _, _, _, _, _, _, _, _) = contentData {
@@ -2988,6 +3029,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             if item.interaction.isSideListMode, case let .chat(_, threadInfo, _, _, _, _, _, _, _) = contentData, threadInfo != nil {
                 sideListInlineAuthor = true
                 useInlineAuthorPrefix = true
+            }
+            
+            // Telepath: a draft in the compact list keeps its own label.
+            if compactChatList && (draftState != nil || mediaDraftContentType != nil) {
+                useInlineAuthorPrefix = false
             }
             
             // The side list's "All Messages" row names the sub-chat its latest message is in, inline.
@@ -4111,11 +4157,24 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             }
             badgeSize = max(badgeSize, reorderInset)
             
-            if !itemTags.isEmpty || (sideListInlineAuthor && !hasDraft) {
+            // Telepath: the compact list keeps a draft's label next to the tags.
+            if (!itemTags.isEmpty && !(compactChatList && hasDraft)) || (sideListInlineAuthor && !hasDraft) {
                 authorAttributedString = nil
             }
             
             var effectiveAuthorTitle = (hideAuthor && !hasDraft) ? nil : authorAttributedString
+            // Telepath: the compact list has one preview line, the author inline before the text and no topics.
+            if compactChatList {
+                topForumTopicItems = []
+                forumThread = nil
+                if !authorIsCurrentChat, let author = effectiveAuthorTitle, let text = textAttributedString {
+                    let combined = NSMutableAttributedString(attributedString: author)
+                    combined.append(NSAttributedString(string: ": ", font: textFont, textColor: theme.authorNameColor))
+                    combined.append(text)
+                    textAttributedString = combined
+                }
+                effectiveAuthorTitle = nil
+            }
             
             let isSearching = item.interaction.searchTextHighightState != nil
             
@@ -4188,6 +4247,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 authorTopicArrowColor = theme.messageTextColor
             }
 
+            // Telepath: no topic line in the compact list.
+            if compactChatList {
+                isFirstForumThreadSelectable = false
+                forumThreads = []
+            }
             let (authorLayout, authorApply) = authorLayout(item.context, rawContentWidth - badgeSize, item.presentationData.theme, effectiveAuthorTitle, forumThreads, authorTopicArrowColor)
             
             var textBottomRightCutout: CGFloat = 0.0
@@ -4221,7 +4285,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             let textArguments = TextNodeLayoutArguments(
                 attributedString: tintedText.text,
                 backgroundColor: nil,
-                maximumNumberOfLines: (authorAttributedString == nil && itemTags.isEmpty && forumThread == nil && topForumTopicItems.isEmpty) ? 2 : 1,
+                maximumNumberOfLines: !compactChatList && (authorAttributedString == nil && itemTags.isEmpty && forumThread == nil && topForumTopicItems.isEmpty) ? 2 : 1,
                 truncationType: .end,
                 constrainedSize: CGSize(width: textMaxWidth, height: .greatestFiniteMagnitude),
                 alignment: .natural,
@@ -4235,7 +4299,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             let maxTitleLines: Int
             switch item.index {
             case .forum:
-                maxTitleLines = 2
+                maxTitleLines = compactChatList ? 1 : 2
             case .chatList:
                 maxTitleLines = 1
             }
@@ -4446,6 +4510,16 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 peerLeftRevealOptions = []
             }
             
+            // Telepath: the compact list's rows are too low for the swipe actions' icons.
+            if compactChatList {
+                peerRevealOptions = peerRevealOptions.map { option in
+                    ItemListRevealOption(key: option.key, title: option.title, icon: .none, color: option.color, iconColor: option.iconColor, textColor: option.textColor, isDestructive: option.isDestructive)
+                }
+                peerLeftRevealOptions = peerLeftRevealOptions.map { option in
+                    ItemListRevealOption(key: option.key, title: option.title, icon: .none, color: option.color, iconColor: option.iconColor, textColor: option.textColor, isDestructive: option.isDestructive)
+                }
+            }
+            
             let (onlineLayout, onlineApply) = onlineLayout(online, onlineIsVoiceChat)
             var animateContent = false
             if let currentItem = currentItem, currentItem.content.chatLocation == item.content.chatLocation {
@@ -4472,6 +4546,13 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 itemHeight += authorSpacing
             }
                         
+            // Telepath: the compact list's rows fit their smaller contents.
+            if compactChatList {
+                let sizeFactor = item.presentationData.fontSize.itemListBaseFontSize / 17.0
+                let topInset = floor(sizeFactor * 8.0)
+                let tagsBottom: CGFloat? = itemTags.isEmpty ? nil : topInset + measureLayout.size.height * 2.0 + floorToScreenPixels(2.0 * sizeFactor) + floorToScreenPixels(20.0 * sizeFactor)
+                itemHeight = TelepathCompactChatListLayout.rowHeight(normalHeight: itemHeight, titleHeight: titleLayout.size.height, previewHeight: max(textLayout.size.height, authorLayout.height), avatarDiameter: avatarDiameter, topInset: topInset, tagsBottom: tagsBottom)
+            }
             // A side-list row centers its title and preview between the paddings.
             let sideListContentOffset: CGFloat = (item.isSideListCompactPeerRow || (item.interaction.isSideListMode && item.interaction.isInlineMode)) ? 4.0 : 0.0
             let rawContentRect = CGRect(origin: CGPoint(x: 2.0, y: layoutOffset + floor(item.presentationData.fontSize.itemListBaseFontSize * 8.0 / 17.0) + sideListContentOffset), size: CGSize(width: rawContentWidth, height: itemHeight - 12.0 - 9.0))
@@ -4651,7 +4732,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     if let inlineNavigationLocation = item.interaction.inlineNavigationLocation {
                         // The inline forum's avatars column is 72 pt; the avatar keeps its left edge, 16 pt in since 2026-05
                         // (10 before), so 48 pt (54 before) keeps the original 8 pt between it and the forum.
-                        let targetAvatarScale: CGFloat = floor(item.presentationData.fontSize.itemListBaseFontSize * 48.0 / 17.0) / avatarFrame.width
+                        let targetAvatarScale: CGFloat = floor(item.presentationData.fontSize.itemListBaseFontSize * 48.0 / 17.0) / (compactChatList ? 1.5 : 1.0) / avatarFrame.width
                         avatarScale = targetAvatarScale * inlineNavigationLocation.progress + 1.0 * (1.0 - inlineNavigationLocation.progress)
                         
                         let targetAvatarScaleOffset: CGFloat = -(avatarFrame.width - avatarFrame.width * avatarScale) * 0.5
@@ -5081,9 +5162,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     strongSelf.statusNode.applyTint(item.tintsText && statusIsChecks ? item.presentationData.theme.chatList.checkmarkColor : nil, transition: tintTransition)
                     
                     let rightAccessoryVerticalOffset: CGFloat = floorToScreenPixels(-4.0 * min(1.0, item.presentationData.fontSize.itemListBaseFontSize / 17.0))
+                    // Telepath: the badges sit by the compact list's single preview line.
+                    let rightAccessoryBottom = compactChatList ? min(itemHeight - 4.0, contentRect.minY + titleLayout.size.height - 2.0 + max(textLayout.size.height, authorLayout.height)) : contentRect.maxY + rightAccessoryVerticalOffset
                     var nextBadgeX: CGFloat = contentRect.maxX
                     if let _ = currentBadgeBackgroundImage {
-                        let badgeFrame = CGRect(x: nextBadgeX - badgeLayout.width, y: contentRect.maxY - badgeLayout.height + rightAccessoryVerticalOffset, width: badgeLayout.width, height: badgeLayout.height)
+                        let badgeFrame = CGRect(x: nextBadgeX - badgeLayout.width, y: rightAccessoryBottom - badgeLayout.height, width: badgeLayout.width, height: badgeLayout.height)
                         
                         transition.updateFrame(node: strongSelf.badgeNode, frame: badgeFrame)
                         nextBadgeX -= badgeLayout.width + 6.0
@@ -5095,7 +5178,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     }
                     
                     if currentMentionBadgeImage != nil || currentBadgeBackgroundImage != nil {
-                        let badgeFrame = CGRect(x: nextBadgeX - mentionBadgeLayout.width, y: contentRect.maxY - mentionBadgeLayout.height + rightAccessoryVerticalOffset, width: mentionBadgeLayout.width, height: mentionBadgeLayout.height)
+                        let badgeFrame = CGRect(x: nextBadgeX - mentionBadgeLayout.width, y: rightAccessoryBottom - mentionBadgeLayout.height, width: mentionBadgeLayout.width, height: mentionBadgeLayout.height)
                         
                         transition.updateFrame(node: strongSelf.mentionBadgeNode, frame: badgeFrame)
                         nextBadgeX -= mentionBadgeLayout.width + 6.0
@@ -5111,7 +5194,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         strongSelf.pinnedIconNode.isHidden = false
                         
                         let pinnedIconSize = currentPinnedIconImage.size
-                        let pinnedIconFrame = CGRect(x: nextBadgeX - pinnedIconSize.width, y: contentRect.maxY - pinnedIconSize.height + rightAccessoryVerticalOffset, width: pinnedIconSize.width, height: pinnedIconSize.height)
+                        let pinnedIconFrame = CGRect(x: nextBadgeX - pinnedIconSize.width, y: rightAccessoryBottom - pinnedIconSize.height, width: pinnedIconSize.width, height: pinnedIconSize.height)
                         
                         strongSelf.pinnedIconNode.frame = pinnedIconFrame
                         nextBadgeX -= pinnedIconSize.width + 6.0
@@ -5121,14 +5204,18 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     }
                     
                     if let (actionButtonTitleNodeLayout, apply) = actionButtonTitleNodeLayoutAndApply {
-                        let actionButtonSideInset = floor(item.presentationData.fontSize.itemListBaseFontSize * 12.0 / 17.0)
-                        let actionButtonTopInset = floor(item.presentationData.fontSize.itemListBaseFontSize * 5.0 / 17.0)
-                        let actionButtonBottomInset = floor(item.presentationData.fontSize.itemListBaseFontSize * 4.0 / 17.0)
+                        // Telepath: a smaller button in the compact list.
+                        let actionButtonSideInset = floor(item.presentationData.fontSize.itemListBaseFontSize * (compactChatList ? 6.0 : 12.0) / 17.0)
+                        let actionButtonTopInset = floor(item.presentationData.fontSize.itemListBaseFontSize * (compactChatList ? 1.0 : 5.0) / 17.0)
+                        let actionButtonBottomInset = floor(item.presentationData.fontSize.itemListBaseFontSize * (compactChatList ? 1.0 : 4.0) / 17.0)
                         
                         let actionButtonSize = CGSize(width: actionButtonTitleNodeLayout.size.width + actionButtonSideInset * 2.0, height: actionButtonTitleNodeLayout.size.height + actionButtonTopInset + actionButtonBottomInset)
                         var actionButtonFrame = CGRect(x: nextBadgeX - actionButtonSize.width, y: contentRect.minY + floor((contentRect.height - actionButtonSize.height) * 0.5), width: actionButtonSize.width, height: actionButtonSize.height)
                         actionButtonFrame.origin.y = max(actionButtonFrame.origin.y, dateFrame.maxY + floor(item.presentationData.fontSize.itemListBaseFontSize * 4.0 / 17.0))
                         actionButtonFrame.origin.y += 4.0
+                        if compactChatList {
+                            actionButtonFrame.origin.y = min(actionButtonFrame.origin.y, itemHeight - actionButtonSize.height - 4.0)
+                        }
                         
                         let actionButtonNode: HighlightableButtonNode
                         var animateActionButtonIn = false
@@ -5228,9 +5315,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     
                     let authorNodeFrame = CGRect(origin: CGPoint(x: contentRect.origin.x - 1.0, y: contentRect.minY + titleLayout.size.height - 2.0), size: authorLayout)
                     strongSelf.authorNode.frame = authorNodeFrame
-                    let textNodeFrame = CGRect(origin: CGPoint(x: contentRect.origin.x - 1.0, y: contentRect.minY + titleLayout.size.height - 2.0 + (authorLayout.height.isZero ? 0.0 : (authorLayout.height - 3.0))), size: textLayout.size)
+                    // Telepath: the compact list's preview goes right under the title.
+                    let textOrigin = compactChatList ? TelepathCompactChatListLayout.previewOrigin(contentOrigin: contentRect.origin, titleHeight: titleLayout.size.height) : CGPoint(x: contentRect.origin.x - 1.0, y: contentRect.minY + titleLayout.size.height - 2.0 + (authorLayout.height.isZero ? 0.0 : (authorLayout.height - 3.0)))
+                    let textNodeFrame = CGRect(origin: textOrigin, size: textLayout.size)
                     
-                    if let topForumTopicRect, !isSearching {
+                    if let topForumTopicRect, !isSearching, !compactChatList {
                         let compoundHighlightingNode: LinkHighlightingNode
                         if let current = strongSelf.compoundHighlightingNode {
                             compoundHighlightingNode = current
@@ -6003,13 +6092,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     
                     strongSelf.updateLayout(size: CGSize(width: layout.contentSize.width, height: itemHeight), leftInset: params.leftInset, rightInset: params.rightInset)
                     
-                    if item.editing {
-                        strongSelf.setRevealOptions((left: [], right: []), enableAnimations: item.context.sharedContext.energyUsageSettings.fullTranslucency)
-                    } else {
-                        strongSelf.setRevealOptions((left: peerLeftRevealOptions, right: peerRevealOptions), enableAnimations: item.context.sharedContext.energyUsageSettings.fullTranslucency)
-                    }
+                    // Telepath: the swipe actions go through the Chats & Channels settings.
+                    strongSelf.telepathRevealOptions = (left: peerLeftRevealOptions, right: peerRevealOptions)
+                    strongSelf.telepathUpdateRevealOptions()
                     if !strongSelf.customAnimationInProgress {
-                        strongSelf.setRevealOptionsOpened(item.hasActiveRevealControls, animated: true)
+                        strongSelf.setRevealOptionsOpened(item.hasActiveRevealControls && !item.editing && TelepathFlags.chatListSwipeOptions, animated: true)
                     }
                     
                     strongSelf.accessibilityIsPinned = item.isPinned && promoInfo == nil
@@ -6559,5 +6646,21 @@ private class StarView: UIView {
     override func layoutSubviews() {
         self.outline.frame = self.bounds
         self.foreground.frame = self.bounds
+    }
+}
+
+// Telepath: the compact chat list's measurements, as Patchgram's (after Swiftgram's Compact Chat List): content is
+// measured to fit instead of dividing the whole row.
+enum TelepathCompactChatListLayout {
+    static func sidebarWidth(avatarDiameter: CGFloat, leftInset: CGFloat) -> CGFloat {
+        return leftInset + avatarDiameter + 6.0
+    }
+
+    static func previewOrigin(contentOrigin: CGPoint, titleHeight: CGFloat) -> CGPoint {
+        return CGPoint(x: contentOrigin.x - 1.0, y: contentOrigin.y + titleHeight - 2.0)
+    }
+
+    static func rowHeight(normalHeight: CGFloat, titleHeight: CGFloat, previewHeight: CGFloat, avatarDiameter: CGFloat, topInset: CGFloat, tagsBottom: CGFloat?) -> CGFloat {
+        return max(normalHeight / 1.5, topInset + titleHeight - 2.0 + previewHeight + 6.0, avatarDiameter + 8.0, (tagsBottom ?? 0.0) + 4.0)
     }
 }

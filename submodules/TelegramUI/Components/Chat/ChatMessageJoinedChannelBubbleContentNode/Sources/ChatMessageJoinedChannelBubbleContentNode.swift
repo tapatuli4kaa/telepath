@@ -162,7 +162,9 @@ public class ChatMessageJoinedChannelBubbleContentNode: ChatMessageBubbleContent
                         
             let unboundWidth: CGFloat = constrainedSize.width - 10.0 * 2.0
             return (contentProperties, nil, unboundWidth, { constrainedSize, position in
-                let attributedString = attributedServiceMessageString(theme: item.presentationData.theme, strings: item.presentationData.strings, nameDisplayOrder: item.presentationData.nameDisplayOrder, dateTimeFormat: item.presentationData.dateTimeFormat, message: EngineMessage(item.message), accountPeerId: item.context.account.peerId)
+                // Telepath: Disable Join Message keeps only the similar channels.
+                let showJoinedMessage = !TelepathFlags.disableChannelJoinedMessage
+                let attributedString = showJoinedMessage ? attributedServiceMessageString(theme: item.presentationData.theme, strings: item.presentationData.strings, nameDisplayOrder: item.presentationData.nameDisplayOrder, dateTimeFormat: item.presentationData.dateTimeFormat, message: EngineMessage(item.message), accountPeerId: item.context.account.peerId) : nil
             
                 let (labelLayout, labelApply) = makeLabelLayout(TextNodeLayoutArguments(attributedString: attributedString, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: constrainedSize.width - 32.0, height: CGFloat.greatestFiniteMagnitude), alignment: .center, cutout: nil, insets: UIEdgeInsets()))
                 
@@ -205,7 +207,7 @@ public class ChatMessageJoinedChannelBubbleContentNode: ChatMessageBubbleContent
                     isExpanded = false
                 }
             
-                let spacing: CGFloat = 17.0
+                let spacing: CGFloat = showJoinedMessage ? 17.0 : 14.0
                 let margin: CGFloat = 4.0
                 var contentSize = CGSize(width: constrainedSize.width, height: labelLayout.size.height)
                 if isExpanded {
@@ -241,11 +243,15 @@ public class ChatMessageJoinedChannelBubbleContentNode: ChatMessageBubbleContent
                                 strongSelf.panelBackgroundNode.layer.mask = strongSelf.panelMaskLayer
                             }
                             strongSelf.panelMaskLayer?.frame = CGRect(origin: .zero, size: panelInnerSize)
-                            if strongSelf.panelMaskLayer?.path == nil {
-                                let path = generateRoundedRectWithTailPath(rectSize: CGSize(width: panelFrame.width, height: panelFrame.height), cornerRadius: 16.0, tailSize: CGSize(width: 16.0, height: 6.0), tailRadius: 2.0, tailPosition: 0.5, transformTail: false)
-                                path.apply(CGAffineTransform(translationX: 7.0, y: 2.0))
-                                strongSelf.panelMaskLayer?.path = path.cgPath
+                            // Telepath: without the join text the panel has no tail pointing at it.
+                            let panelMaskPath: UIBezierPath
+                            if showJoinedMessage {
+                                panelMaskPath = generateRoundedRectWithTailPath(rectSize: CGSize(width: panelFrame.width, height: panelFrame.height), cornerRadius: 16.0, tailSize: CGSize(width: 16.0, height: 6.0), tailRadius: 2.0, tailPosition: 0.5, transformTail: false)
+                            } else {
+                                panelMaskPath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: panelFrame.size), cornerRadius: 16.0)
                             }
+                            panelMaskPath.apply(CGAffineTransform(translationX: 7.0, y: 2.0))
+                            strongSelf.panelMaskLayer?.path = panelMaskPath.cgPath
                             
                             if themeUpdated {
                                 strongSelf.closeIconNode.image = generateCloseButtonImage(color: item.presentationData.theme.theme.chat.message.incoming.secondaryTextColor)
@@ -256,6 +262,7 @@ public class ChatMessageJoinedChannelBubbleContentNode: ChatMessageBubbleContent
                             
                             let labelFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((contentSize.width - labelLayout.size.width) / 2.0), y: 2.0), size: labelLayout.size)
                             strongSelf.labelNode.frame = labelFrame
+                            strongSelf.labelNode.isHidden = !showJoinedMessage
                             
                             let titleFrame = CGRect(origin: CGPoint(x: 16.0, y: 11.0), size: titleLayout.size)
                             strongSelf.titleNode.frame = titleFrame
@@ -305,6 +312,7 @@ public class ChatMessageJoinedChannelBubbleContentNode: ChatMessageBubbleContent
 
                                 strongSelf.cachedMaskBackgroundImage = (offset, image, labelRects)
                             }
+                            strongSelf.backgroundNode?.isHidden = !showJoinedMessage
                             if let (rect, size) = strongSelf.absoluteRect {
                                 strongSelf.updateAbsoluteRect(rect, within: size)
                             }

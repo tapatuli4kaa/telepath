@@ -1900,7 +1900,8 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
                 gifContent: gifContent?.component,
                 hasRecentGifs: gifContent?.hasRecentGifs ?? false,
                 availableGifSearchEmojies: self.currentInputData.availableGifSearchEmojies,
-                defaultToEmojiTab: self.defaultToEmojiTab,
+                // Telepath: "emoji tab first" (settings ▸ stickers, emoji & keyboard).
+                defaultToEmojiTab: TelepathFlags.emojiTabFirst || self.defaultToEmojiTab,
                 externalTopPanelContainer: self.externalTopPanelContainerImpl,
                 externalBottomPanelContainer: nil,
                 externalTintMaskContainer: self.backgroundTintMaskContentView,

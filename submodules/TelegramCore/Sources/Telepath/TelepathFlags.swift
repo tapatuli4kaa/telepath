@@ -32,7 +32,8 @@ public enum TelepathFlags {
         return "telepath.flags." + name
     }
 
-    private static func bool(_ name: String, _ defaultValue: Bool) -> Bool {
+    /// Storage for options declared in extensions of this type in other files.
+    static func bool(_ name: String, _ defaultValue: Bool) -> Bool {
         lock.lock()
         defer {
             lock.unlock()
@@ -45,7 +46,7 @@ public enum TelepathFlags {
         return value
     }
 
-    private static func setBool(_ name: String, _ value: Bool) {
+    static func setBool(_ name: String, _ value: Bool) {
         lock.lock()
         boolCache[name] = value
         lock.unlock()
@@ -53,7 +54,7 @@ public enum TelepathFlags {
         updatedPipe.putNext(Void())
     }
 
-    private static func int(_ name: String, _ defaultValue: Int32) -> Int32 {
+    static func int(_ name: String, _ defaultValue: Int32) -> Int32 {
         lock.lock()
         defer {
             lock.unlock()
@@ -66,7 +67,7 @@ public enum TelepathFlags {
         return value
     }
 
-    private static func setInt(_ name: String, _ value: Int32) {
+    static func setInt(_ name: String, _ value: Int32) {
         lock.lock()
         intCache[name] = value
         lock.unlock()
@@ -74,7 +75,7 @@ public enum TelepathFlags {
         updatedPipe.putNext(Void())
     }
 
-    private static func string(_ name: String, _ defaultValue: String) -> String {
+    static func string(_ name: String, _ defaultValue: String) -> String {
         lock.lock()
         defer {
             lock.unlock()
@@ -87,11 +88,22 @@ public enum TelepathFlags {
         return value
     }
 
-    private static func setString(_ name: String, _ value: String) {
+    static func setString(_ name: String, _ value: String) {
         lock.lock()
         stringCache[name] = value
         lock.unlock()
         UserDefaults.standard.set(value, forKey: key(name))
+        updatedPipe.putNext(Void())
+    }
+
+    // Telepath: after the user defaults were rewritten behind the setters' back (a settings profile was applied),
+    // forgets every cached value so the next read comes from user defaults, and announces the change.
+    public static func reloadFromDefaults() {
+        lock.lock()
+        boolCache.removeAll()
+        intCache.removeAll()
+        stringCache.removeAll()
+        lock.unlock()
         updatedPipe.putNext(Void())
     }
 

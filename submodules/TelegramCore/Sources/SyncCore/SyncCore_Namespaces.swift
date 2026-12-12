@@ -107,6 +107,11 @@ public struct Namespaces {
         public static let CloudDefaultTagReactions: Int32 = 29
         public static let CloudUniqueStarGifts: Int32 = 30
         public static let NewBotConnectionReviews: Int32 = 31
+        // Telepath: which chats of the root / archive pinned list are pinned only on this device, past the
+        // server's pinned-dialogs limit (see TelepathLocalPinnedChats). Not 1003+:
+        // applicationSpecificOrderedItemListCollectionId maps the app's own lists to 1000 + 3...8.
+        public static let TelepathLocalPinnedChats: Int32 = 1100
+        public static let TelepathLocalPinnedArchivedChats: Int32 = 1101
     }
     
     public struct CachedItemCollection {

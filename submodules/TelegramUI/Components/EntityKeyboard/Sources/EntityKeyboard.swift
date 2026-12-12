@@ -10,6 +10,19 @@ import AudioToolbox
 import SwiftSignalKit
 import LocalizedPeerData
 
+// Telepath: "standard emojis first" (settings ▸ stickers, emoji & keyboard) puts the standard emoji right after the
+// recent ones, before the custom packs.
+private func telepathStandardEmojiGroupsFirst(_ groups: [EmojiPagerContentComponent.ItemGroup]) -> [EmojiPagerContentComponent.ItemGroup] {
+    guard let staticIndex = groups.firstIndex(where: { $0.groupId.base as? String == "static" }) else {
+        return groups
+    }
+    var result = groups
+    let staticGroup = result.remove(at: staticIndex)
+    let insertionIndex = result.firstIndex(where: { $0.groupId.base as? String == "recent" }).map { $0 + 1 } ?? 0
+    result.insert(staticGroup, at: insertionIndex)
+    return result
+}
+
 public final class EntityKeyboardChildEnvironment: Equatable {
     public let theme: PresentationTheme
     public let strings: PresentationStrings
@@ -103,6 +116,8 @@ public final class EntityKeyboardComponent: Component {
     public let hasRecentGifs: Bool
     public let availableGifSearchEmojies: [GifSearchEmoji]
     public let defaultToEmojiTab: Bool
+    // Telepath: read when the component is made, so a changed setting makes it differ.
+    private let standardEmojisFirst = TelepathFlags.standardEmojisFirst
     public let externalTopPanelContainer: PagerExternalTopPanelContainer?
     public let externalBottomPanelContainer: PagerExternalTopPanelContainer?
     public let externalTintMaskContainer: UIView?
@@ -233,6 +248,9 @@ public final class EntityKeyboardComponent: Component {
             return false
         }
         if lhs.availableGifSearchEmojies != rhs.availableGifSearchEmojies {
+            return false
+        }
+        if lhs.standardEmojisFirst != rhs.standardEmojisFirst {
             return false
         }
         if lhs.defaultToEmojiTab != rhs.defaultToEmojiTab {
@@ -577,7 +595,17 @@ public final class EntityKeyboardComponent: Component {
             let deleteBackwards = component.emojiContent?.inputInteractionHolder.inputInteraction?.deleteBackwards
             
             let emojiContentItemIdUpdated = ActionSlot<(AnyHashable, AnyHashable?, ComponentTransition)>()
-            if let emojiContent = component.emojiContent {
+            if var emojiContent = component.emojiContent {
+                // Telepath: a reordered copy, so switching the setting off restores the order.
+                if component.standardEmojisFirst {
+                    emojiContent = emojiContent.withUpdatedItemGroups(
+                        panelItemGroups: telepathStandardEmojiGroupsFirst(emojiContent.panelItemGroups),
+                        contentItemGroups: telepathStandardEmojiGroupsFirst(emojiContent.contentItemGroups),
+                        itemContentUniqueId: emojiContent.itemContentUniqueId,
+                        emptySearchResults: emojiContent.emptySearchResults,
+                        searchState: emojiContent.searchState
+                    )
+                }
                 contents.append(AnyComponentWithIdentity(id: "emoji", component: AnyComponent(emojiContent)))
                 var topEmojiItems: [EntityKeyboardTopPanelComponent.Item] = []
                 for itemGroup in emojiContent.panelItemGroups {

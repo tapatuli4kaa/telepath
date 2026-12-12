@@ -120,6 +120,22 @@ public struct ChatListFilterIncludePeers: Equatable, Hashable {
         }
     }
     
+    /// Telepath: pins `peerId` in the folder on this device only, without making it a member (Unlimited Pinned
+    /// Chats, as Patchgram). A pinned peer that is not in `peers` is therefore a local pin: every pin that comes from
+    /// the server, or from `addPinnedPeer`, is also in `peers` (secret chats aside, which are local-only by kind).
+    /// `apiFilter` leaves such pins out and `withLocalOnlyPeers` puts them back.
+    public mutating func addLocalPinnedPeer(_ peerId: PeerId) {
+        if self.pinnedPeers.contains(peerId) {
+            return
+        }
+        self.pinnedPeers.insert(peerId, at: 0)
+    }
+    
+    /// Telepath: whether `peerId` is pinned in the folder without the server knowing about the pin.
+    public func isLocalOnlyPinnedPeer(_ peerId: PeerId) -> Bool {
+        return self.pinnedPeers.contains(peerId) && (isLocalOnlyChatListFilterPeer(peerId) || !self.peers.contains(peerId))
+    }
+    
     public mutating func removePinnedPeer(_ peerId: PeerId) {
         if self.pinnedPeers.contains(peerId) {
             self.pinnedPeers.removeAll(where: { $0 == peerId })
@@ -152,10 +168,12 @@ public struct ChatListFilterIncludePeers: Equatable, Hashable {
     }
     
     public mutating func setPeers(_ peers: [PeerId]) {
+        let previousPeers = Set(self.peers)
         self.peers = peers
         // Local-only peers are pinned without being members, and the chat pickers that produce
-        // `peers` cannot represent them, so they must survive a membership edit.
-        self.pinnedPeers = self.pinnedPeers.filter { peers.contains($0) || isLocalOnlyChatListFilterPeer($0) }
+        // `peers` cannot represent them, so they must survive a membership edit. Telepath: that includes the
+        // local pins of a full folder, which were never members (addLocalPinnedPeer).
+        self.pinnedPeers = self.pinnedPeers.filter { peers.contains($0) || isLocalOnlyChatListFilterPeer($0) || !previousPeers.contains($0) }
     }
 }
 
@@ -175,12 +193,11 @@ func isLocalOnlyChatListFilterPeer(_ peerId: PeerId) -> Bool {
     return peerId.namespace == Namespaces.Peer.SecretChat
 }
 
-private func mergingLocalOnlyPeerIds(remote: [PeerId], local: [PeerId]) -> [PeerId] {
-    let localOnly = local.enumerated().filter { isLocalOnlyChatListFilterPeer($0.element) }
-    if localOnly.isEmpty {
-        return remote.filter { !isLocalOnlyChatListFilterPeer($0) }
-    }
+private func mergingLocalOnlyPeerIds(remote: [PeerId], local: [PeerId], isLocalOnly: (PeerId) -> Bool = isLocalOnlyChatListFilterPeer) -> [PeerId] {
     var result = remote.filter { !isLocalOnlyChatListFilterPeer($0) }
+    // Telepath: a local pin that the server now reports itself (pinned on another device) is a server pin.
+    let remoteSet = Set(result)
+    let localOnly = local.enumerated().filter { isLocalOnly($0.element) && !remoteSet.contains($0.element) }
     for (index, peerId) in localOnly {
         result.insert(peerId, at: min(index, result.count))
     }
@@ -200,7 +217,7 @@ extension ChatListFilter {
         var updatedData = data
         updatedData.includePeers = ChatListFilterIncludePeers(
             peers: mergingLocalOnlyPeerIds(remote: data.includePeers.peers, local: localData.includePeers.peers),
-            pinnedPeers: mergingLocalOnlyPeerIds(remote: data.includePeers.pinnedPeers, local: localData.includePeers.pinnedPeers)
+            pinnedPeers: mergingLocalOnlyPeerIds(remote: data.includePeers.pinnedPeers, local: localData.includePeers.pinnedPeers, isLocalOnly: { localData.includePeers.isLocalOnlyPinnedPeer($0) })
         )
         updatedData.excludePeers = mergingLocalOnlyPeerIds(remote: data.excludePeers, local: localData.excludePeers)
         if updatedData == data {
@@ -533,6 +550,10 @@ extension ChatListFilter {
                     flags |= 1 << 28
                 }
                 return .dialogFilterChatlist(.init(flags: flags, id: id, title: .textWithEntities(.init(text: title.text, entities: apiEntitiesFromMessageTextEntities(title.entities, associatedPeers: SimpleDictionary()))), emoticon: emoticon, color: data.color?.rawValue, pinnedPeers: data.includePeers.pinnedPeers.compactMap { peerId -> Api.InputPeer? in
+                    // Telepath: a local pin of a full folder stays on this device.
+                    if data.includePeers.isLocalOnlyPinnedPeer(peerId) {
+                        return nil
+                    }
                     return self.apiInputPeerForIncludedFilterPeer(peerId: peerId, transaction: transaction)
                 }, includePeers: data.includePeers.peers.compactMap { peerId -> Api.InputPeer? in
                     if data.includePeers.pinnedPeers.contains(peerId) {
@@ -562,6 +583,10 @@ extension ChatListFilter {
                     flags |= 1 << 28
                 }
                 return .dialogFilter(.init(flags: flags, id: id, title: .textWithEntities(.init(text: title.text, entities: apiEntitiesFromMessageTextEntities(title.entities, associatedPeers: SimpleDictionary()))), emoticon: emoticon, color: data.color?.rawValue, pinnedPeers: data.includePeers.pinnedPeers.compactMap { peerId -> Api.InputPeer? in
+                    // Telepath: a local pin of a full folder stays on this device.
+                    if data.includePeers.isLocalOnlyPinnedPeer(peerId) {
+                        return nil
+                    }
                     return self.apiInputPeerForIncludedFilterPeer(peerId: peerId, transaction: transaction)
                 }, includePeers: data.includePeers.peers.compactMap { peerId -> Api.InputPeer? in
                     if data.includePeers.pinnedPeers.contains(peerId) {

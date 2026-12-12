@@ -45,7 +45,9 @@ public final class SynchronizePinnedChatsOperation: PostboxCoding {
 
 public func addSynchronizePinnedChatsOperation(transaction: Transaction, groupId: PeerGroupId) {
     let rawId: Int32 = groupId.rawValue
-    var previousItemIds = transaction.getPinnedItemIds(groupId: groupId)
+    // Telepath: the snapshot is the list the server knows, without the chats pinned only on
+    // this device (TelepathLocalPinnedChats).
+    var previousItemIds = TelepathLocalPinnedChats.serverItemIds(transaction: transaction, groupId: groupId, itemIds: transaction.getPinnedItemIds(groupId: groupId))
     var updateLocalIndex: Int32?
     
     transaction.operationLogEnumerateEntries(peerId: PeerId(namespace: PeerId.Namespace._internalFromInt32Value(0), id: PeerId.Id._internalFromInt64Value(Int64(rawId))), tag: OperationLogTags.SynchronizePinnedChats, { entry in

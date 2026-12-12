@@ -30,7 +30,9 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
                     }
                 }
             }
-            let sameKind = itemIds.filter { item in
+            // Telepath: local pins (past the server limit) do not count against it.
+            let serverItemIds = TelepathLocalPinnedChats.serverItemIds(transaction: transaction, groupId: groupId, itemIds: itemIds)
+            let sameKind = serverItemIds.filter { item in
                 switch itemId {
                     case let .peer(lhsPeerId):
                         if case let .peer(rhsPeerId) = item {
@@ -58,14 +60,40 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
             
             let count = sameKind.count + additionalCount
             if count > limitCount, itemIds.firstIndex(of: itemId) == nil {
-                return .limitExceeded(count: sameKind.count, limit: limitCount)
+                guard TelepathFlags.unlimitedPinnedChats, case let .peer(peerId) = itemId else {
+                    return .limitExceeded(count: sameKind.count, limit: limitCount)
+                }
+                // Telepath: past the server limit the chat is pinned on this device only. The
+                // server's own pinned list does not change, so there is nothing to sync.
+                itemIds.insert(itemId, at: 0)
+                TelepathLocalPinnedChats.add(transaction: transaction, groupId: groupId, peerId: peerId)
+                transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
+                return .done
             } else {
                 if let index = itemIds.firstIndex(of: itemId) {
                     itemIds.remove(at: index)
+                    if case let .peer(peerId) = itemId, TelepathLocalPinnedChats.isLocal(transaction: transaction, groupId: groupId, itemId: itemId) {
+                        // Telepath: unpinning a local pin is invisible to the server.
+                        TelepathLocalPinnedChats.remove(transaction: transaction, groupId: groupId, peerId: peerId)
+                        transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
+                        return .done
+                    }
+                    // Telepath: the sync operation snapshots the server-visible list, so it is recorded
+                    // before a local pin is promoted into the room this unpin frees.
+                    addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
+                    // `sameKind` is now exactly the server's remaining pins of this kind.
+                    if case let .peer(peerId) = itemId, sameKind.count < limitCount {
+                        TelepathLocalPinnedChats.promote(transaction: transaction, groupId: groupId, itemIds: itemIds, isSecretChat: peerId.namespace == Namespaces.Peer.SecretChat)
+                    }
                 } else {
                     itemIds.insert(itemId, at: 0)
+                    addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
+                    if case let .peer(peerId) = itemId {
+                        // Telepath: a local pin lost with its chat-list entry (a deleted chat) can leave a
+                        // stale mark that would keep this server pin out of the sync.
+                        TelepathLocalPinnedChats.remove(transaction: transaction, groupId: groupId, peerId: peerId)
+                    }
                 }
-                addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
                 transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
                 return .done
             }
@@ -82,8 +110,15 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
                         } else {
                             let _ = updatedData.includePeers.addPinnedPeer(peerId)
                             if updatedData.includePeers.peers.count > userLimitsConfiguration.maxFolderChatsCount {
-                                result = .limitExceeded(count: updatedData.includePeers.peers.count, limit: Int(userLimitsConfiguration.maxFolderChatsCount))
+                                let exceededCount = updatedData.includePeers.peers.count
                                 updatedData = data
+                                if TelepathFlags.unlimitedPinnedChats {
+                                    // Telepath: the folder is full, so the chat is pinned in it on
+                                    // this device only, without becoming one of its server-side members.
+                                    updatedData.includePeers.addLocalPinnedPeer(peerId)
+                                } else {
+                                    result = .limitExceeded(count: exceededCount, limit: Int(userLimitsConfiguration.maxFolderChatsCount))
+                                }
                             }
                         }
                         filters[index] = .filter(id: id, title: title, emoticon: emoticon, data: updatedData)
@@ -117,9 +152,15 @@ func _internal_getPinnedItemIds(transaction: Transaction, location: TogglePeerCh
 func _internal_reorderPinnedItemIds(transaction: Transaction, location: TogglePeerChatPinnedLocation, itemIds: [PinnedItemId]) -> Bool {
     switch location {
     case let .group(groupId):
-        if transaction.getPinnedItemIds(groupId: groupId) != itemIds {
+        let currentItemIds = transaction.getPinnedItemIds(groupId: groupId)
+        if currentItemIds != itemIds {
+            // Telepath: only a change in the order of the server's pins needs syncing; moving a
+            // local pin does not.
+            let serverOrderChanged = TelepathLocalPinnedChats.serverItemIds(transaction: transaction, groupId: groupId, itemIds: currentItemIds) != TelepathLocalPinnedChats.serverItemIds(transaction: transaction, groupId: groupId, itemIds: itemIds)
             transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
-            addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
+            if serverOrderChanged {
+                addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
+            }
             return true
         } else {
             return false

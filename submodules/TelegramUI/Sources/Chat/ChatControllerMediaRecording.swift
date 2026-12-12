@@ -286,6 +286,22 @@ extension ChatControllerImpl {
             sendImmediately = true
         }
         
+        // Telepath: "confirm before sending" voice and round messages (settings ▸ stickers, emoji & keyboard) keeps
+        // the recording as a draft, so Cancel in the confirmation does not throw it away.
+        if TelepathFlags.confirmBeforeSendingVoiceAndRoundMessages, case .send = action, self.presentationInterfaceState.slowmodeState == nil || isScheduledMessages {
+            updatedAction = .preview
+            sendImmediately = true
+        }
+        if self.presentationInterfaceState.slowmodeState != nil && !isScheduledMessages {
+            sendImmediately = false
+        }
+        let telepathViewOnce: Bool
+        if case let .send(value) = action {
+            telepathViewOnce = value
+        } else {
+            telepathViewOnce = false
+        }
+        
         if let audioRecorderValue = self.audioRecorderValue {
             switch action {
             case .pause:
@@ -357,7 +373,8 @@ extension ChatControllerImpl {
                                     strongSelf.updateDownButtonVisibility()
                                     
                                     if sendImmediately {
-                                        strongSelf.interfaceInteraction?.sendRecordedMedia(false, false)
+                                        sendImmediately = false
+                                        strongSelf.interfaceInteraction?.sendRecordedMedia(false, telepathViewOnce)
                                     }
                                 }
                             }
@@ -469,6 +486,11 @@ extension ChatControllerImpl {
                                     })
                                     strongSelf.recorderFeedback = nil
                                     strongSelf.updateDownButtonVisibility()
+                                    // Telepath: the round video kept as a draft for the confirmation is sent through it.
+                                    if sendImmediately {
+                                        sendImmediately = false
+                                        strongSelf.interfaceInteraction?.sendRecordedMedia(false, telepathViewOnce)
+                                    }
                                 }
                             }
                         }))
@@ -708,8 +730,42 @@ extension ChatControllerImpl {
         repeatPeriod: Int32? = nil,
         viewOnce: Bool = false,
         messageEffect: ChatSendMessageEffect? = nil,
-        postpone: Bool = false
+        postpone: Bool = false,
+        confirmed: Bool = false
     ) {
+        // Telepath: "confirm before sending" voice and round messages (settings ▸ stickers, emoji & keyboard).
+        if TelepathFlags.confirmBeforeSendingVoiceAndRoundMessages && !confirmed, let draft = self.presentationInterfaceState.interfaceState.mediaDraftState {
+            let strings = TelepathStrings(self.presentationData.strings)
+            let text: String
+            switch draft {
+            case .audio:
+                text = strings.stickersConfirmVoiceMessage
+            case .video:
+                text = strings.stickersConfirmRoundVideo
+            }
+            let videoRecorder = self.videoRecorderValue
+            let proceed: () -> Void = { [weak self] in
+                guard let self, let current = self.presentationInterfaceState.interfaceState.mediaDraftState else {
+                    return
+                }
+                // Still the same recording: a round video's preview data changes while the alert is open.
+                switch (draft, current) {
+                case let (.audio(original), .audio(current)):
+                    guard original.resource.id == current.resource.id else {
+                        return
+                    }
+                case (.video, .video):
+                    guard let videoRecorder, self.videoRecorderValue === videoRecorder else {
+                        return
+                    }
+                default:
+                    return
+                }
+                self.sendMediaRecording(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, viewOnce: viewOnce, messageEffect: messageEffect, postpone: postpone, confirmed: true)
+            }
+            self.telepathConfirmMediaSending(enabled: true, text: text, completion: proceed)
+            return
+        }
         self.chatDisplayNode.updateRecordedMediaDeleted(false)
         
         guard let recordedMediaPreview = self.presentationInterfaceState.interfaceState.mediaDraftState else {

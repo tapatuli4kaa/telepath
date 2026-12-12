@@ -423,6 +423,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     var shakeFeedback: HapticFeedback?
     
     var recordingModeFeedback: HapticFeedback?
+    // Telepath: the "confirm before sending" question on screen (`TelepathSendConfirmation.swift`).
+    weak var telepathSendConfirmation: ViewController?
+    // Telepath: set while the sticker confirmation's Send Without Sound / Schedule send the sticker again, so that send
+    // is not asked about once more.
+    var telepathSkipStickerConfirmationOnce = false
     var recorderFeedback: HapticFeedback?
     var audioRecorderValue: ManagedAudioRecorder?
     var audioRecorder = Promise<ManagedAudioRecorder?>()
@@ -2632,7 +2637,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 shouldAnimateMessageTransition = true
             }
             
-            strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak strongSelf] postpone in
+            // Telepath: "confirm before sending" stickers (settings ▸ stickers, emoji & keyboard). Its Send Without
+            // Sound and Schedule send the sticker again with that option, past the question.
+            var resendSticker: ((Bool, Bool) -> Void)?
+            if !silentPosting && !schedule {
+                resendSticker = { [weak strongSelf] silent, scheduled in
+                    guard let strongSelf else {
+                        return
+                    }
+                    strongSelf.telepathSkipStickerConfirmationOnce = true
+                    let _ = strongSelf.controllerInteraction?.sendSticker(fileReference, silent, scheduled, query, clearInput, sourceView, sourceRect, sourceLayer, bubbleUpEmojiOrStickersets)
+                    strongSelf.telepathSkipStickerConfirmationOnce = false
+                }
+            }
+            strongSelf.telepathPresentStickerSendAlertIfNeeded(file: fileReference.media, resend: resendSticker, completion: { [weak strongSelf] postpone in
                 guard let strongSelf else {
                     return
                 }
@@ -2888,7 +2906,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     }
                 }
                 
-                strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+                // Telepath: "confirm before sending" GIFs (settings ▸ stickers, emoji & keyboard).
+                strongSelf.telepathPresentMediaSendAlertIfNeeded(enabled: TelepathFlags.confirmBeforeSendingGIFs, text: TelepathStrings(strongSelf.presentationData.strings).stickersConfirmGif, completion: { [weak self] postpone in
                     guard let strongSelf = self else {
                         return
                     }
@@ -6776,8 +6795,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             chatTheme,
             self.chatThemeAndDarkAppearancePreviewPromise.get(),
             chatWallpaper,
-            externalLook
-        ).startStrict(next: { [weak self] presentationData, themeSettings, chatThemes, chatTheme, chatThemeAndDarkAppearance, chatWallpaper, externalLook in
+            externalLook,
+            // Telepath: Settings ▸ Chats & Channels ▸ Disable Custom Background.
+            TelepathFlags.disableCustomBackgroundSignal
+        ).startStrict(next: { [weak self] presentationData, themeSettings, chatThemes, chatTheme, chatThemeAndDarkAppearance, chatWallpaper, externalLook, disableCustomBackground in
             if let strongSelf = self {
                 let (chatThemePreview, darkAppearancePreview) = chatThemeAndDarkAppearance
 
@@ -6802,7 +6823,14 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 ), resources: ChatLookThemeResources(mediaBox: accountManager.mediaBox), cache: chatLookCache)
                 let chatTheme = resolution.chatTheme
                 let useDarkAppearance = resolution.useDarkAppearance
-                let presentationData = presentationData.withUpdated(theme: resolution.look.theme).withUpdated(chatWallpaper: resolution.look.wallpaper).withChatBubbleCorners(resolution.look.bubbleCorners)
+                var resolvedLook = resolution.look
+                // Telepath: keep all peer theme/color resolution above intact and suppress only the final background
+                // (as Patchgram). Cached preferences survive, so switching off restores them; a host's wallpaper, a
+                // forced one and the bubble-free page still win.
+                if disableCustomBackground, externalLook == nil, strongSelf.forcedWallpaper == nil, resolvedLook.bubbleCorners.bubbleMode {
+                    resolvedLook.wallpaper = presentationData.chatWallpaper
+                }
+                let presentationData = presentationData.withUpdated(theme: resolvedLook.theme).withUpdated(chatWallpaper: resolvedLook.wallpaper).withChatBubbleCorners(resolvedLook.bubbleCorners)
                 
                 let isFirstTime = !strongSelf.didSetPresentationData
                 strongSelf.presentationData = presentationData
@@ -9567,7 +9595,31 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }))
     }
 
-    func enqueueChatContextResult(_ results: ChatContextResultCollection, _ result: ChatContextResult, hideVia: Bool = false, closeMediaInput: Bool = false, silentPosting: Bool = false, scheduleTime: Int32? = nil, resetTextInputState: Bool = true, postpone: Bool = false) {
+    func enqueueChatContextResult(_ results: ChatContextResultCollection, _ result: ChatContextResult, hideVia: Bool = false, closeMediaInput: Bool = false, silentPosting: Bool = false, scheduleTime: Int32? = nil, resetTextInputState: Bool = true, postpone: Bool = false, confirmed: Bool = false) {
+        // Telepath: "confirm before sending" stickers and GIFs (settings ▸ stickers, emoji & keyboard), for inline
+        // bot results too.
+        let isSticker: Bool
+        if case let .internalReference(reference) = result {
+            isSticker = reference.file?.isSticker == true || result.type == "sticker"
+        } else {
+            isSticker = result.type == "sticker"
+        }
+        let needsConfirmation = isSticker ? TelepathFlags.confirmBeforeSendingStickers : (result.type == "gif" && TelepathFlags.confirmBeforeSendingGIFs)
+        if needsConfirmation && !confirmed {
+            let confirmed: () -> Void = { [weak self] in
+                self?.enqueueChatContextResult(results, result, hideVia: hideVia, closeMediaInput: closeMediaInput, silentPosting: silentPosting, scheduleTime: scheduleTime, resetTextInputState: resetTextInputState, postpone: postpone, confirmed: true)
+            }
+            if isSticker {
+                var file: TelegramMediaFile?
+                if case let .internalReference(reference) = result {
+                    file = reference.file
+                }
+                self.telepathConfirmStickerSending(file: file, completion: confirmed)
+            } else {
+                self.telepathConfirmMediaSending(enabled: true, text: TelepathStrings(self.presentationData.strings).stickersConfirmGif, completion: confirmed)
+            }
+            return
+        }
         if !canSendMessagesToChat(self.presentationInterfaceState) {
             return
         }
@@ -10287,7 +10339,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         
         let rect: CGRect? = self.chatDisplayNode.frameForInputActionButton()
         
-        let updatedMode: ChatTextInputMediaRecordingButtonMode = self.presentationInterfaceState.interfaceState.mediaRecordingMode
+        var updatedMode: ChatTextInputMediaRecordingButtonMode = self.presentationInterfaceState.interfaceState.mediaRecordingMode
         
         let text: String
         
@@ -10316,6 +10368,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     canSwitch = false
                 }
             }
+        }
+        
+        // Telepath: with only one recording kind offered (settings ▸ stickers, emoji & keyboard) there is nothing
+        // to switch to, and the tooltip names the kind offered.
+        if !(TelepathFlags.voiceRecordingButton && TelepathFlags.roundVideoRecordingButton) {
+            updatedMode = TelepathFlags.roundVideoRecordingButton ? .video : .audio
+            canSwitch = false
         }
         
         if updatedMode == .audio {

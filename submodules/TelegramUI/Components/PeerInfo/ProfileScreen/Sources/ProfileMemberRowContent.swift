@@ -10,6 +10,9 @@ import ItemListUI
 import ItemListPeerItem
 import PeerInfoData
 import ContextUI
+// Telepath: member join dates.
+import TelegramUIPreferences
+import TelegramStringFormatting
 
 /// A member of a group's short list (slice 5a, M §3): today's row (`PeerInfoScreenMemberItem`), an `ItemListPeerItem`
 /// with the member's avatar, presence and story ring, labelled with their rank, else Owner or Admin on today's pills,
@@ -172,6 +175,16 @@ final class ProfileMemberRowContent: ProfileInfoRowCustomContent {
             height = .generic
             text = .none
             synchronousLoads = true
+        } else if TelepathSettings.showJoinDates, case let .channelMember(participant, _) = state.member, case let .member(_, invitedAt, _, _, _, _) = participant.participant, invitedAt > 0 {
+            // Telepath: when the member joined, instead of the presence line, as the classic list (`PeerInfoScreenMemberItem`)
+            // shows it; a channel's list says "subscribed", a group's says "joined".
+            let telepathStrings = TelepathStrings(presentationData.strings)
+            let dateString = humanReadableStringForTimestamp(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: invitedAt, alwaysShowTime: true).string
+            var isBroadcast = false
+            if case let .channel(channel) = state.enclosingPeer, case .broadcast = channel.info {
+                isBroadcast = true
+            }
+            text = .text(isBroadcast ? telepathStrings.subscribed(dateString) : telepathStrings.joined(dateString), .secondary)
         }
         let item: ItemListPeerItem
         if let itemContext = state.itemContext {

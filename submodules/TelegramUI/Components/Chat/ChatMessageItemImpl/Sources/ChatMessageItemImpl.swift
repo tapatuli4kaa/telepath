@@ -391,7 +391,14 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
         let configure = {
             let node = (viewClassName as! ChatMessageItemView.Type).init(rotated: self.controllerInteraction.chatIsRotated)
             node.setupItem(self, synchronousLoad: synchronousLoads)
-            
+            // Telepath: the sticker size setting (settings ▸ stickers, emoji & keyboard).
+            let stickerSizeCoefficient = CGFloat(TelepathFlags.stickerSize) / 100.0
+            if let node = node as? ChatMessageStickerItemNode {
+                node.sizeCoefficient = stickerSizeCoefficient
+            } else if let node = node as? ChatMessageAnimatedStickerItemNode {
+                node.sizeCoefficient = stickerSizeCoefficient
+            }
+
             let nodeLayout = node.asyncLayout()
             let (top, bottom, dateAtBottom) = self.merged(with: ChatHistoryItemNeighbors(neighbors), isRotated: self.controllerInteraction.chatIsRotated)
             

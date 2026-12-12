@@ -2314,7 +2314,15 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 animateIn = true
             }
             
-            let inlineSideInset: CGFloat = layout.safeInsets.left + 72.0
+            // Telepath: the compact chat list's narrower column of avatars beside an open forum.
+            let sidebarWidth: CGFloat
+            if TelepathFlags.compactChatList {
+                let avatarDiameter = min(60.0, floor(self.presentationData.listsFontSize.baseDisplaySize * 60.0 / 17.0)) / 1.5
+                sidebarWidth = TelepathCompactChatListLayout.sidebarWidth(avatarDiameter: avatarDiameter, leftInset: 16.0)
+            } else {
+                sidebarWidth = 72.0
+            }
+            let inlineSideInset: CGFloat = layout.safeInsets.left + sidebarWidth
             var inlineStackFrame = CGRect(origin: CGPoint(x: inlineSideInset, y: 0.0), size: CGSize(width: layout.size.width - inlineSideInset, height: layout.size.height))
             inlineStackFrame.origin.x += (1.0 - self.inlineStackContainerTransitionFraction) * inlineStackFrame.width
             inlineStackContainerNodeTransition.updateFrame(node: inlineStackContainerNode, frame: inlineStackFrame)

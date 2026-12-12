@@ -954,7 +954,14 @@ final class ChatListV2ScreenComponent: Component {
         private func updateInlinePage(environment: ViewControllerComponentContainer.Environment, size: CGSize, headerHeight: CGFloat, transition: ComponentTransition) {
             var highlighted: ChatListHighlightedLocation?
             if let inlinePage = self.inlinePage {
-                let inlineSideInset = environment.safeInsets.left + 72.0
+                // Telepath: the compact chat list's narrower column of avatars beside the forum (as
+                // `ChatListControllerNode`: its left inset, the smaller avatar and 6pt).
+                var sidebarWidth: CGFloat = 72.0
+                if TelepathFlags.compactChatList, let component = self.component {
+                    let avatarDiameter = min(60.0, floor(component.shared.presentationData.fontSize.baseDisplaySize * 60.0 / 17.0)) / 1.5
+                    sidebarWidth = 16.0 + avatarDiameter + 6.0
+                }
+                let inlineSideInset = environment.safeInsets.left + sidebarWidth
                 var frame = CGRect(origin: CGPoint(x: inlineSideInset, y: 0.0), size: CGSize(width: size.width - inlineSideInset, height: size.height))
                 frame.origin.x += (1.0 - self.inlineFraction) * frame.width
                 transition.setFrame(view: inlinePage, frame: frame)

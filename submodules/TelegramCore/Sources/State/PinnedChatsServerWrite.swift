@@ -62,7 +62,9 @@ func setServerPinnedItemIds(transaction: Transaction, groupId: PeerGroupId, serv
         return true
     })
     guard let queued else {
-        transaction.setPinnedItemIds(groupId: groupId, itemIds: server)
+        // Telepath: keep the chats pinned only on this device (TelepathLocalPinnedChats), at the positions they
+        // had in the list the writer read.
+        transaction.setPinnedItemIds(groupId: groupId, itemIds: TelepathLocalPinnedChats.merging(transaction: transaction, groupId: groupId, serverItemIds: server, currentItemIds: local))
         return
     }
     let stored = transaction.getPinnedItemIds(groupId: groupId)

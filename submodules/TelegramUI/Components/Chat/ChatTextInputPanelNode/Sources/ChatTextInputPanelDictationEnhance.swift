@@ -21,7 +21,8 @@ extension ChatTextInputPanelDictation {
     // MARK: - Enhance
 
     func showEnhance() {
-        guard let panel = self.panel, panel.isAIEnabled, let context = panel.context, let overlay = panel.viewForOverlayContent else {
+        // Telepath: the AI editor switch turns Enhance off too.
+        guard let panel = self.panel, panel.isDictationEnhanceEnabled, let context = panel.context, let overlay = panel.viewForOverlayContent else {
             return
         }
         if let enhance = self.enhance, !enhance.isDismissing {

@@ -151,6 +151,9 @@ swift_library(
         "//submodules/Utils/DeviceModel",
         "//submodules/PasscodeCore",
         "//submodules/WalletContext",
+        # Telepath: the name prompt of Settings Profiles and the crash logs viewer.
+        "//submodules/PromptUI:PromptUI",
+        "//submodules/CrashReporting:CrashReporting",
     ],
     visibility = [
         "//visibility:public",

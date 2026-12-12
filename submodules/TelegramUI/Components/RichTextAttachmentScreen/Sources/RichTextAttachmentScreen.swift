@@ -2225,7 +2225,8 @@ final class RichTextAttachmentScreenComponent: Component {
             let actionBarSpacing: CGFloat = 6.0
             
             let aiButtonSize: CGSize
-            if self.isSecretChat {
+            // Telepath: the AI editor switch (settings ▸ stickers, emoji & keyboard) hides it here too.
+            if self.isSecretChat || !TelepathFlags.keyboardAIEditorButton {
                 self.aiButton.view?.removeFromSuperview()
                 aiButtonSize = .zero
             } else {

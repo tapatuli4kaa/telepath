@@ -20,7 +20,8 @@ public struct TelepathStrings {
         }
     }
 
-    private func text(_ en: String, _ ru: String) -> String {
+    /// Also used by extensions of this type in other files.
+    func text(_ en: String, _ ru: String) -> String {
         let value = self.isRussian ? ru : en
         return TelepathFlags.lowercaseInterface ? value.lowercased() : value
     }
@@ -85,6 +86,12 @@ public struct TelepathStrings {
     public var appearanceFixInvisibleName: String { return self.text("Fix Invisible Names", "Исправлять невидимое имя") }
     public var appearanceOtherHeader: String { return self.text("OTHER", "ДРУГОЕ") }
     public var appearanceChatSnowfall: String { return self.text("Snow in Chats", "Снег в чатах") }
+    public var appearanceStickersAndEmoji: String { return self.text("Stickers, Emoji & Keyboard", "Стикеры, эмодзи и клавиатура") }
+    public var appearanceChatsAndChannels: String { return self.text("Chats & Channels", "Чаты и каналы") }
+    public var settingsProfiles: String { return self.text("Settings Profiles", "Профили настроек") }
+    public var settingsProfilesInfo: String { return self.text("Save telepath's switches as a named profile, switch between profiles in one tap, and share them as a file.", "Сохраняйте переключатели telepath как именованный профиль, переключайтесь между профилями в одно нажатие и делитесь ими файлом.") }
+    public var settingsDebugHeader: String { return self.text("DEBUG", "ОТЛАДКА") }
+    public var settingsCrashLogs: String { return self.text("Crash Logs", "Журналы сбоев") }
 
     // MARK: - Settings
 

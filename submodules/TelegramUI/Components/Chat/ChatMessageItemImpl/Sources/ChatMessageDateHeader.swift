@@ -21,6 +21,7 @@ import ComponentFlow
 import EmojiStatusComponent
 import AppBundle
 import GlassBackgroundComponent
+import PeerOnlineMarkerNode
 
 private let timezoneOffset: Int32 = {
     let nowTimestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
@@ -1096,6 +1097,22 @@ public final class ChatMessageAvatarHeader: ListViewItemHeader {
 
 private let avatarFont = avatarPlaceholderFont(size: 16.0)
 
+// Telepath: Settings ▸ Chats & Channels ▸ Online Indicator on Avatars (Patchgram's). A dot only for a person who can
+// be online: not for the account itself, bots, service accounts or deleted accounts, not for a channel or group
+// posting as itself (not a user), and not in previews and ads.
+private func telepathCanDisplayOnlineMarker(context: AccountContext, peer: EnginePeer?, adMessageId: EngineMessage.Id?, presentationData: ChatPresentationData, controllerInteraction: ChatControllerInteraction?) -> Bool {
+    guard !presentationData.isPreview, controllerInteraction != nil, adMessageId == nil else {
+        return false
+    }
+    guard let peer, case let .user(user) = peer else {
+        return false
+    }
+    if user.id == context.account.peerId || user.botInfo != nil || peer.isDeleted || user.flags.contains(.isSupport) || isServicePeer(peer._asPeer()) {
+        return false
+    }
+    return true
+}
+
 private let maxVideoLoopCount = 3
 
 public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, ChatMessageAvatarHeaderNode {
@@ -1120,6 +1137,13 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
     
     private var isAvatarHidden: Bool = false
     
+    // Telepath: Online Indicator on Avatars. The dot belongs to this header node alone: a presence change touches
+    // the marker and nothing else, so no bubble is measured or laid out again.
+    private let canDisplayOnlineMarker: Bool
+    private var onlineMarkerNode: PeerOnlineMarkerNode?
+    private var onlineStatusDisposable: Disposable?
+    private var isOnlineMarkerInHierarchy = false
+    
     private var trackingIsInHierarchy: Bool = false {
         didSet {
             if self.trackingIsInHierarchy != oldValue {
@@ -1142,6 +1166,9 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
         self.context = context
         self.controllerInteraction = controllerInteraction
         self.storyStats = storyStats
+        
+        // Telepath
+        self.canDisplayOnlineMarker = telepathCanDisplayOnlineMarker(context: context, peer: peer, adMessageId: adMessageId, presentationData: presentationData, controllerInteraction: controllerInteraction)
 
         self.containerNode = ContextControllerSourceNode()
 
@@ -1183,6 +1210,89 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
     
     deinit {
         self.cachedDataDisposable.dispose()
+        // Telepath
+        self.onlineStatusDisposable?.dispose()
+    }
+    
+    override public func didEnterHierarchy() {
+        super.didEnterHierarchy()
+        
+        // Telepath
+        self.isOnlineMarkerInHierarchy = true
+        self.updateOnlineStatusSubscription()
+    }
+    
+    override public func didExitHierarchy() {
+        super.didExitHierarchy()
+        
+        // Telepath
+        self.isOnlineMarkerInHierarchy = false
+        self.updateOnlineStatusSubscription()
+    }
+    
+    // Telepath: observed only while the avatar is in the window, so the authors scrolled out of view stop being
+    // observed; the shared status source keeps one subscription per author, not per avatar.
+    private func updateOnlineStatusSubscription() {
+        if self.canDisplayOnlineMarker && self.isOnlineMarkerInHierarchy {
+            if self.onlineStatusDisposable != nil {
+                return
+            }
+            let context = self.context
+            let peerId = self.peerId
+            var isFirstValue = true
+            self.onlineStatusDisposable = (TelepathFlags.chatAvatarOnlineIndicatorSignal
+            |> mapToSignal { enabled -> Signal<Bool, NoError> in
+                if enabled {
+                    return TelepathAuthorOnlineStatus.shared.isOnline(context: context, peerId: peerId)
+                } else {
+                    return .single(false)
+                }
+            }
+            |> distinctUntilChanged
+            |> deliverOnMainQueue).startStrict(next: { [weak self] isOnline in
+                guard let self else {
+                    return
+                }
+                // The value an avatar starts with is drawn as it is; only a change seen on screen animates.
+                self.updateOnlineMarker(isOnline: isOnline, animated: !isFirstValue)
+                isFirstValue = false
+            })
+        } else if let onlineStatusDisposable = self.onlineStatusDisposable {
+            self.onlineStatusDisposable = nil
+            onlineStatusDisposable.dispose()
+            self.updateOnlineMarker(isOnline: false, animated: false)
+        }
+    }
+    
+    private func updateOnlineMarker(isOnline: Bool, animated: Bool) {
+        let onlineMarkerNode: PeerOnlineMarkerNode
+        if let current = self.onlineMarkerNode {
+            onlineMarkerNode = current
+        } else if isOnline {
+            onlineMarkerNode = PeerOnlineMarkerNode()
+            onlineMarkerNode.setImage(PresentationResourcesChatList.recentStatusOnlineIcon(self.presentationData.theme.theme, state: .regular), color: nil, transition: .immediate)
+            self.onlineMarkerNode = onlineMarkerNode
+            // Inside the avatar, so it hides, scales and moves with it.
+            self.avatarNode.addSubnode(onlineMarkerNode)
+            self.layoutOnlineMarker()
+        } else {
+            return
+        }
+        let (_, apply) = onlineMarkerNode.asyncLayout()(isOnline, false)
+        apply(animated)
+    }
+    
+    private func layoutOnlineMarker() {
+        guard let onlineMarkerNode = self.onlineMarkerNode else {
+            return
+        }
+        // The chat list's 14pt marker, drawn at 12pt, centred on the avatar's rim.
+        let markerSize: CGFloat = 14.0
+        let displaySize: CGFloat = 12.0
+        let avatarSize = avatarHeaderSize()
+        onlineMarkerNode.bounds = CGRect(origin: CGPoint(), size: CGSize(width: markerSize, height: markerSize))
+        onlineMarkerNode.position = CGPoint(x: avatarSize - displaySize * 0.5 - 1.0, y: avatarSize - displaySize * 0.5 - 1.0)
+        onlineMarkerNode.transform = CATransform3DMakeScale(displaySize / markerSize, displaySize / markerSize, 1.0)
     }
 
     public func setCustomLetters(context: AccountContext, theme: PresentationTheme, synchronousLoad: Bool, letters: [String], emptyColor: UIColor) {
@@ -1362,7 +1472,12 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
 
     public func updatePresentationData(_ presentationData: ChatPresentationData, context: AccountContext) {
         if self.presentationData !== presentationData {
+            let previousTheme = self.presentationData.theme.theme
             self.presentationData = presentationData
+            // Telepath: the online dot follows the theme.
+            if let onlineMarkerNode = self.onlineMarkerNode, previousTheme !== presentationData.theme.theme {
+                onlineMarkerNode.setImage(PresentationResourcesChatList.recentStatusOnlineIcon(presentationData.theme.theme, state: .regular), color: nil, transition: .immediate)
+            }
             self.setNeedsLayout()
         }
     }

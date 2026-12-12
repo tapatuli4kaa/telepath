@@ -40,6 +40,14 @@ public enum TelepathSettings {
         UserDefaults.standard.set(value, forKey: key.name)
     }
 
+    // Telepath: after the user defaults were rewritten behind the setters' back (a settings profile was applied),
+    // forgets every cached value so the next read comes from user defaults.
+    public static func reloadFromDefaults() {
+        lock.lock()
+        cache.removeAll()
+        lock.unlock()
+    }
+
     /// IDs of users, bots, groups and channels in their profiles.
     public static var showPeerIds: Bool {
         get {

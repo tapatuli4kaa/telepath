@@ -61,6 +61,18 @@ func isUndisplayedForumTopicRoot(_ message: Message, location: ChatLocation, add
     return false
 }
 
+// Telepath: welcome posts are private incoming messages sent as the channel or group itself (Patchgram's check).
+// Bot conversations also use ephemeral namespaces, so those must remain visible.
+private func telepathIsWelcomeMessage(_ message: Message) -> Bool {
+    guard Namespaces.Message.allEphemeral.contains(message.id.namespace), message.flags.contains(.Incoming) else {
+        return false
+    }
+    guard message.id.peerId.namespace == Namespaces.Peer.CloudChannel || message.id.peerId.namespace == Namespaces.Peer.CloudGroup else {
+        return false
+    }
+    return message.author?.id == message.id.peerId
+}
+
 func chatHistoryEntriesForView(
     currentState: ChatHistoryEntriesForViewState,
     context: AccountContext,
@@ -135,13 +147,17 @@ func chatHistoryEntriesForView(
     }
     
     var joinMessage: Message?
-    if (associatedData.subject?.isService ?? false) {
+    // Telepath: Settings ▸ Chats & Channels. The join row also carries the similar channels, so it stays while they
+    // are shown, without its text (`stableVersion` 1: ChatMessageJoinedChannelBubbleContentNode).
+    let showJoinedMessage = !TelepathFlags.disableChannelJoinedMessage
+    let showSimilarChannels = !TelepathFlags.disableSimilarChannels && (associatedData.recommendedChannels.map { !$0.isHidden && !$0.channels.isEmpty } ?? false)
+    if (associatedData.subject?.isService ?? false) || (!showJoinedMessage && !showSimilarChannels) {
         
     } else {
         if let peer = chatPeer as? TelegramChannel, case .broadcast = peer.info, case .member = peer.participationStatus, !peer.flags.contains(.isCreator) {
             joinMessage = Message(
                 stableId: UInt32.max - 1000,
-                stableVersion: 0,
+                stableVersion: showJoinedMessage ? 0 : 1,
                 id: MessageId(peerId: peer.id, namespace: Namespaces.Message.Local, id: 0),
                 globallyUniqueId: nil,
                 groupingKey: nil,
@@ -180,6 +196,11 @@ func chatHistoryEntriesForView(
         
         if pendingRemovedMessages.contains(message.id) {
             continue
+        }
+        
+        // Telepath: Settings ▸ Chats & Channels ▸ Disable Welcome Message.
+        if TelepathFlags.disableWelcomeMessage, telepathIsWelcomeMessage(entry.message) {
+            continue loop
         }
         
         if case let .replyThread(replyThreadMessage) = location, replyThreadMessage.isForumPost {
@@ -444,6 +465,9 @@ func chatHistoryEntriesForView(
             if joinMessage.timestamp >= lowerTimestamp && view.laterId == nil {
                 insertAtPosition = entries.count
             } else if joinMessage.timestamp < lowerTimestamp && joinMessage.timestamp > upperTimestamp {
+                // Telepath: the raw view can end with a hidden welcome message. Keep the join marker
+                // when no visible entry remains after its timestamp.
+                insertAtPosition = entries.count
                 for i in 0 ..< entries.count {
                     if let timestamp = entries[i].timestamp, timestamp > joinMessage.timestamp {
                         insertAtPosition = i

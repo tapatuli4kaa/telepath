@@ -1538,6 +1538,50 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
+        // Telepath: copy the document id of a sticker message, or of the custom emoji in a message's text (badges are
+        // given out by it). Ported from Patchgram's "Copy Sticker ID"; always shown.
+        if messages.count == 1 {
+            let telepathIdStrings = TelepathStrings(chatPresentationInterfaceState.strings)
+            if let stickerFile = message.effectiveMedia.compactMap({ $0 as? TelegramMediaFile }).first(where: { $0.isSticker || $0.isCustomEmoji }) {
+                let stickerId = stickerFile.fileId.id
+                let isEmoji = stickerFile.isCustomEmoji
+                actions.append(.action(ContextMenuActionItem(text: isEmoji ? telepathIdStrings.copyEmojiId : telepathIdStrings.copyStickerId, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    UIPasteboard.general.string = "\(stickerId)"
+                    Queue.mainQueue().after(0.2, {
+                        controllerInteraction.displayUndo(.copy(text: isEmoji ? telepathIdStrings.emojiIdCopied : telepathIdStrings.stickerIdCopied))
+                    })
+                    f(.default)
+                })))
+            } else {
+                var customEmojiFileIds: [Int64] = []
+                for attribute in message.attributes {
+                    if let attribute = attribute as? TextEntitiesMessageAttribute {
+                        for entity in attribute.entities {
+                            if case let .CustomEmoji(_, fileId) = entity.type, !customEmojiFileIds.contains(fileId) {
+                                customEmojiFileIds.append(fileId)
+                            }
+                        }
+                    }
+                }
+                if !customEmojiFileIds.isEmpty {
+                    // Several different emoji: all their ids, one per line, in the order they appear.
+                    let isSingle = customEmojiFileIds.count == 1
+                    let idsText = customEmojiFileIds.map { "\($0)" }.joined(separator: "\n")
+                    actions.append(.action(ContextMenuActionItem(text: isSingle ? telepathIdStrings.copyEmojiId : telepathIdStrings.copyEmojiIds, icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        UIPasteboard.general.string = idsText
+                        Queue.mainQueue().after(0.2, {
+                            controllerInteraction.displayUndo(.copy(text: isSingle ? telepathIdStrings.emojiIdCopied : telepathIdStrings.emojiIdsCopied))
+                        })
+                        f(.default)
+                    })))
+                }
+            }
+        }
+        
         if resourceAvailable, !message.containsSecretMedia && !isCopyProtected {
             var mediaReference: AnyMediaReference?
             var isVideo = false

@@ -2136,7 +2136,16 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             self.allAdMessagesPromise.get()
         )
         
-        let contentSettings = self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ContentSettings())
+        // Telepath: the history is filtered again when the welcome or join message is switched off or on (folded
+        // into an existing input, as Patchgram does: the transition's argument list is at its limit).
+        let contentSettings = combineLatest(
+            self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ContentSettings()),
+            TelepathFlags.disableWelcomeMessageSignal,
+            TelepathFlags.disableChannelJoinedMessageSignal
+        )
+        |> map { contentSettings, _, _ -> EngineContentSettings in
+            return contentSettings
+        }
         
         let maxReadStoryId: Signal<Int32?, NoError>
         if let peerId = self.chatLocation.peerId, peerId.namespace == Namespaces.Peer.CloudUser {
@@ -2158,7 +2167,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         
         let recommendedChannels: Signal<RecommendedChannels?, NoError>
         if let peerId = self.chatLocation.peerId, peerId.namespace == Namespaces.Peer.CloudChannel {
-            recommendedChannels = self.context.engine.peers.recommendedChannels(peerId: peerId)
+            // Telepath: Settings ▸ Chats & Channels ▸ Disable Similar Channels.
+            recommendedChannels = combineLatest(self.context.engine.peers.recommendedChannels(peerId: peerId), TelepathFlags.disableSimilarChannelsSignal)
+            |> map { channels, disabled -> RecommendedChannels? in
+                return disabled ? nil : channels
+            }
         } else {
             recommendedChannels = .single(nil)
         }

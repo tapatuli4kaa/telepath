@@ -86,6 +86,8 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
     private let fetchDisposable = MetaDisposable()
     
     private var suggestedPostInfoNode: ChatMessageSuggestedPostInfoNode?
+    // Telepath: the sticker size setting (settings ▸ stickers, emoji & keyboard), set by the message item.
+    public var sizeCoefficient: CGFloat = 1.0
     /// Without bubbles: the author's name and time over the first sticker of a run.
     private var bubblelessHeaderNode: ChatMessageBubblelessHeaderNode?
     /// Whether the time is hidden because the sticker has no bubble, so that it comes back with bubbles.
@@ -447,7 +449,8 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
     }
     
     override public func asyncLayout() -> (_ item: ChatMessageItem, _ params: ListViewItemLayoutParams, _ mergedTop: ChatMessageMerge, _ mergedBottom: ChatMessageMerge, _ dateHeaderAtBottom: ChatMessageHeaderSpec) -> (ListViewItemNodeLayout, (ListViewItemUpdateAnimation, ListViewItemApply, Bool) -> Void) {
-        let displaySize = CGSize(width: 184.0, height: 184.0)
+        // Telepath: the sticker size setting.
+        let displaySize = CGSize(width: 184.0 * self.sizeCoefficient, height: 184.0 * self.sizeCoefficient)
         let telegramFile = self.telegramFile
         let layoutConstants = self.layoutConstants
         let imageLayout = self.imageNode.asyncLayout()
@@ -1227,15 +1230,22 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
                     
                     animation.animator.updateFrame(layer: strongSelf.dateAndStatusNode.layer, frame: dateAndStatusFrame, completion: nil)
                     dateAndStatusApply(animation)
+                    var hideDateAndStatus = false
                     if case .customChatContents = item.associatedData.subject {
-                        strongSelf.dateAndStatusNode.isHidden = true
+                        hideDateAndStatus = true
                     } else if hidesStatusForBubbleless {
                         strongSelf.hidesStatusWithoutBubbles = true
-                        strongSelf.dateAndStatusNode.isHidden = true
+                        hideDateAndStatus = true
                     } else if strongSelf.hidesStatusWithoutBubbles {
                         strongSelf.hidesStatusWithoutBubbles = false
-                        strongSelf.dateAndStatusNode.isHidden = false
                     }
+                    // Telepath: "show timestamp" off drops the time over a sticker, unless it also carries
+                    // reactions or a reply count.
+                    if !TelepathFlags.stickerTimestamp && dateReactionsAndPeers.reactions.isEmpty && dateReplies == 0 {
+                        hideDateAndStatus = true
+                    }
+                    // Assigned both ways: the node is reused.
+                    strongSelf.dateAndStatusNode.isHidden = hideDateAndStatus
                     
                     if let updatedShareButtonNode = updatedShareButtonNode {
                         if updatedShareButtonNode !== strongSelf.shareButtonNode {

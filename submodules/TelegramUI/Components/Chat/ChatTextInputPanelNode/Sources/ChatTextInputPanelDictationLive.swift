@@ -322,7 +322,8 @@ extension ChatTextInputPanelDictation {
             return
         }
         let card = live.card
-        card.isEnhanceAvailable = panel.isAIEnabled
+        // Telepath: the AI editor switch turns Enhance off too.
+        card.isEnhanceAvailable = panel.isDictationEnhanceEnabled
         // Nothing of it shows before the drop it comes out of.
         card.prepareForRise()
         overlay.addSubview(card)
@@ -489,7 +490,8 @@ extension ChatTextInputPanelDictation {
         }
         let glassContainer = panel.glassBackgroundContainer.contentView
         let island = panel.attachmentButtonBackground
-        guard panel.isAIEnabled, island.superview === glassContainer, island.alpha > 0.0 else {
+        // Telepath: the AI editor switch turns Enhance off too.
+        guard panel.isDictationEnhanceEnabled, island.superview === glassContainer, island.alpha > 0.0 else {
             card.setEnhanceShown(true, animated: true)
             return
         }

@@ -232,7 +232,7 @@ private let telepathTripleTapReactions: [String] = ["❤", "👍", "🔥", "😁
 
 private func telepathAppearanceController(context: AccountContext) -> ViewController {
     let accountManager = context.sharedContext.accountManager
-    return telepathSettingsPageController(context: context, page: { _ in
+    return telepathSettingsPageController(context: context, page: { push in
         return TelepathSettingsPage(title: { $0.settingsAppearance }, entries: { strings, callListSettings in
             var b = TelepathSettingsBuilder()
 
@@ -280,7 +280,9 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             b.add(id: b.id(1), .toggle(strings.appearanceFixInvisibleName, TelepathFlags.fixInvisibleName, enabled: true))
 
             b.header(strings.appearanceOtherHeader)
+            b.add(id: b.id(1), .link(strings.appearanceStickersAndEmoji))
             b.add(id: b.id(2), .toggle(strings.appearanceChatSnowfall, TelepathFlags.chatSnowfall, enabled: true))
+            b.add(id: b.id(3), .link(strings.appearanceChatsAndChannels))
 
             return b.entries
         }, toggle: { id, value in
@@ -344,6 +346,10 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             case 204:
                 let current = telepathTripleTapReactions.firstIndex(of: TelepathFlags.tripleTapReaction) ?? -1
                 TelepathFlags.tripleTapReaction = telepathTripleTapReactions[(current + 1) % telepathTripleTapReactions.count]
+            case 601:
+                push(telepathStickersSettingsController(context: context))
+            case 603:
+                push(telepathChatsSettingsController(context: context))
             default:
                 break
             }
@@ -354,9 +360,12 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
 // MARK: - Settings
 
 private func telepathAppSettingsController(context: AccountContext) -> ViewController {
-    return telepathSettingsPageController(context: context, page: { _ in
+    return telepathSettingsPageController(context: context, page: { push in
         return TelepathSettingsPage(title: { $0.settingsSettings }, entries: { strings, _ in
             var b = TelepathSettingsBuilder()
+            b.header(strings.settingsProfiles.uppercased())
+            b.add(id: b.id(1), .link(strings.settingsProfiles))
+            b.add(id: b.id(2), .info(strings.settingsProfilesInfo))
             b.header(strings.settingsLanguageHeader)
             let language: String
             switch TelepathFlags.menuLanguage {
@@ -372,18 +381,24 @@ private func telepathAppSettingsController(context: AccountContext) -> ViewContr
             b.add(id: b.id(3), .info(strings.settingsLowercaseInterfaceInfo))
             b.add(id: b.id(4), .toggle(strings.settingsShowTouches, TelepathFlags.showTouches, enabled: true))
             b.add(id: b.id(5), .info(strings.settingsShowTouchesInfo))
+            b.header(strings.settingsDebugHeader)
+            b.add(id: b.id(1), .link(strings.settingsCrashLogs))
             return b.entries
         }, toggle: { id, value in
             switch id {
-            case 2:
+            case 102:
                 TelepathFlags.lowercaseInterface = value
-            case 4:
+            case 104:
                 TelepathFlags.showTouches = value
             default:
                 break
             }
         }, select: { id in
             if id == 1 {
+                push(telepathSettingsProfilesController(context: context))
+            } else if id == 201 {
+                push(telepathCrashLogsController(context: context))
+            } else if id == 101 {
                 switch TelepathFlags.menuLanguage {
                 case .automatic:
                     TelepathFlags.menuLanguage = .russian

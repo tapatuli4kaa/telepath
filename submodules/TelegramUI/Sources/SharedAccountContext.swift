@@ -449,7 +449,20 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         |> then(
             updatedPresentationData(accountManager: self.accountManager, applicationInForeground: self.applicationBindings.applicationInForeground, systemUserInterfaceStyle: mainWindow?.systemUserInterfaceStyle ?? .single(.light))
         )
-        self._presentationData.set(presentationData)
+        // Telepath: Compact Chat List changes the chat list rows' heights, which nothing on screen would notice.
+        // Republishing the presentation data with a fresh theme instance relays every list out, as Patchgram does.
+        let telepathRefreshCount = Atomic<Int>(value: -1)
+        let telepathRefresh: Signal<Int, NoError> = TelepathFlags.compactChatListSignal
+        |> map { _ -> Int in
+            return telepathRefreshCount.modify { $0 + 1 }
+        }
+        self._presentationData.set(combineLatest(queue: Queue.mainQueue(), presentationData, telepathRefresh)
+        |> map { presentationData, refreshCount -> PresentationData in
+            if refreshCount == 0 {
+                return presentationData
+            }
+            return presentationData.withUpdated(theme: presentationData.theme.withUpdated(preview: presentationData.theme.preview))
+        })
         self._automaticMediaDownloadSettings.set(.single(initialPresentationDataAndSettings.automaticMediaDownloadSettings)
         |> then(accountManager.sharedData(keys: [SharedDataKeys.autodownloadSettings, ApplicationSpecificSharedDataKeys.automaticMediaDownloadSettings])
             |> map { sharedData in
