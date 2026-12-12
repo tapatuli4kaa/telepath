@@ -5172,7 +5172,11 @@ final class PostboxImpl {
     }
     
     fileprivate func replaceOrderedItemListItems(collectionId: Int32, items: [OrderedItemListEntry]) {
-        self.orderedItemListTable.replaceItems(collectionId: collectionId, items: items, operations: &self.currentOrderedItemListOperations)
+        // Telepath: server lists can name an item twice; the table requires unique ids (and asserts on it in debug
+        // builds), so the first of each id is kept, as its position wins anyway.
+        var seenIds = Set<Data>()
+        let uniqueItems = items.filter { seenIds.insert($0.id.makeData()).inserted }
+        self.orderedItemListTable.replaceItems(collectionId: collectionId, items: uniqueItems, operations: &self.currentOrderedItemListOperations)
     }
     
     fileprivate func addOrMoveToFirstPositionOrderedItemListItem(collectionId: Int32, item: OrderedItemListEntry, removeTailIfCountExceeds: Int?) {
