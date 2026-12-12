@@ -214,7 +214,8 @@ private func storePromoData(transaction: Transaction, accountPeerId: EnginePeer.
         var kind: PromoChatListItem.Kind?
         if let psaType {
             kind = .psa(type: psaType, message: psaMessage)
-        } else if ((flags & 1) << 0) != 0 {
+        } else if ((flags & 1) << 0) != 0 && !TelepathFlags.disableProxySponsor {
+            // Telepath: "disable proxy sponsor" - the channel the proxy pins atop the chat list is dropped; PSAs stay.
             kind = .proxy
         }
         

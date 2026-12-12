@@ -40,12 +40,20 @@ extension ChatListV2Screen {
                 return (count, items)
             }
         }
+        // Telepath: the chat folder options, so that the tabs follow them live.
+        let folderFlags: Signal<ChatListV2TelepathFolderFlags, NoError> = (Signal<Void, NoError>.single(Void())
+        |> then(TelepathFlags.updated))
+        |> map { _ -> ChatListV2TelepathFolderFlags in
+            return ChatListV2TelepathFolderFlags()
+        }
+        |> distinctUntilChanged
         return (combineLatest(queue: .mainQueue(),
             filterItems,
             self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: accountPeerId)),
-            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false))
+            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false)),
+            folderFlags
         )
-        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, accountPeer, limits in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, accountPeer, limits, folderFlags in
             guard let self else {
                 return
             }
@@ -66,13 +74,23 @@ extension ChatListV2Screen {
                     }
                     items.append(.all)
                 case let .filter(id, title, _, _):
-                    tabEntries.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: unreadCount, hasUnmuted: hasUnmutedUnread)))
+                    // Telepath: no counters with `TelepathFlags.folderBadge` off.
+                    let badgeCount = folderFlags.folderBadge ? unreadCount : 0
+                    tabEntries.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: badgeCount, hasUnmuted: hasUnmutedUnread)))
                     items.append(.filter(id))
                     filters[id] = filter
                 }
             }
-            let order = chatListV2FolderOrder(items: items, isPremium: isPremium)
-            let first: ChatListV2FolderId
+            var order = chatListV2FolderOrder(items: items, isPremium: isPremium)
+            // Telepath: `TelepathFlags.hideAllChats` drops All Chats, its tab and its page, while there is a folder.
+            if !folderFlags.hideAllChats {
+                self.telepathShowsHiddenAllChats = false
+            }
+            if folderFlags.hideAllChats && order.contains(where: { $0 != .all }) {
+                order.removeAll(where: { $0 == .all })
+                tabEntries.removeAll(where: { $0.id == .all })
+            }
+            var first: ChatListV2FolderId
             switch countAndFilterItems.1.first?.0 ?? .allChats {
             case .allChats:
                 first = .all
@@ -81,7 +99,23 @@ extension ChatListV2Screen {
             }
             let previousOrder = self.shared.folders?.order ?? []
             let wasInitialized = self.shared.folders != nil
-            let selected = chatListV2ResolvedFolderSelection(selected: wasInitialized ? self.shared.selectedFolder : nil, previousOrder: previousOrder, order: order, first: first)
+            // Telepath: the first folder when All Chats is hidden; at launch with `TelepathFlags.openLastFolder`, the
+            // folder last shown.
+            if !order.contains(first), let firstInOrder = order.first {
+                first = firstInOrder
+            }
+            if !wasInitialized && folderFlags.openLastFolder {
+                let lastFolder: ChatListV2FolderId = TelepathFlags.lastFolderId(accountPeerId: accountPeerId.toInt64()).flatMap { ChatListV2FolderId.filter($0) } ?? .all
+                if order.contains(lastFolder) {
+                    first = lastFolder
+                }
+            }
+            var selected = chatListV2ResolvedFolderSelection(selected: wasInitialized ? self.shared.selectedFolder : nil, previousOrder: previousOrder, order: order, first: first)
+            // Telepath: All Chats when hidden only while opened on purpose (`telepathShowsHiddenAllChats`); else the
+            // first folder.
+            if !order.contains(selected) && !(selected == .all && self.telepathShowsHiddenAllChats), let firstInOrder = order.first {
+                selected = firstInOrder
+            }
             let selectionChanged = selected != self.shared.selectedFolder
             let filtersLimit = isPremium == false ? limits.maxFoldersCount : nil
             let folders = ChatListV2FolderState(order: order, filters: filters, tabEntries: tabEntries, limit: filtersLimit)
@@ -224,7 +258,9 @@ extension ChatListV2Screen {
             )
         }
 
-        guard let folders = self.shared.folders, folders.tabEntries.count > 1 else {
+        // Telepath: the tabs come from `folderTabs`; with `TelepathFlags.foldersAtBottom` they go over the tab bar
+        // (`ChatListV2ScreenComponent`) and the header keeps the other panels.
+        guard let folderTabs = self.folderTabs(isTablet: isTablet) else {
             if panels.isEmpty {
                 return nil
             }
@@ -233,6 +269,37 @@ extension ChatListV2Screen {
                 tabs: nil,
                 panels: panels
             ))
+        }
+        let tabs: AnyComponent<Empty>? = TelepathFlags.foldersAtBottom ? nil : folderTabs
+        if self.isUnreadOnly {
+            panels.insert(HeaderPanelContainerComponent.Panel(
+                key: "unreadOnly",
+                orderIndex: -1,
+                component: AnyComponent(ChatListUnreadOnlyPanelComponent(
+                    theme: presentationData.theme,
+                    strings: presentationData.strings,
+                    action: { [weak self] in
+                        self?.setIsUnreadOnly(false)
+                    }
+                ))
+            ), at: 0)
+        }
+        if tabs == nil && panels.isEmpty {
+            return nil
+        }
+        return AnyComponent(HeaderPanelContainerComponent(
+            theme: presentationData.theme,
+            tabs: tabs,
+            panels: panels
+        ))
+    }
+
+    // Telepath: split from `headerPanels`, for the tabs over the tab bar too: the folder tabs when there is more than one
+    // folder, or one with All Chats hidden (`TelepathFlags.hideAllChats`).
+    func folderTabs(isTablet: Bool) -> AnyComponent<Empty>? {
+        let presentationData = self.presentationData
+        guard let folders = self.shared.folders, folders.tabEntries.count > 1 || (folders.tabEntries.count == 1 && !folders.tabEntries.contains(where: { $0.id == .all })) else {
+            return nil
         }
         let selectedTab: HorizontalTabsComponent.Tab.Id
         switch self.shared.selectedFolder {
@@ -255,7 +322,15 @@ extension ChatListV2Screen {
                 switch entry {
                 case .all:
                     id = Int32.min
-                    title = HorizontalTabsComponent.Tab.Title(text: presentationData.strings.ChatList_Tabs_All, entities: [], enableAnimations: false)
+                    // Telepath: `TelepathFlags.allChatsTitle`.
+                    let allChatsText: String
+                    switch TelepathFlags.allChatsTitle {
+                    case .long:
+                        allChatsText = presentationData.strings.ChatList_Tabs_AllChats
+                    case .automatic, .short:
+                        allChatsText = presentationData.strings.ChatList_Tabs_All
+                    }
+                    title = HorizontalTabsComponent.Tab.Title(text: allChatsText, entities: [], enableAnimations: false)
                     isMainTab = true
                 case let .filter(idValue, text, unread):
                     id = AnyHashable(idValue)
@@ -298,26 +373,11 @@ extension ChatListV2Screen {
             },
             selectedTab: selectedTab,
             isEditing: isEditing,
-            liftWhileSwitching: !isTablet
+            liftWhileSwitching: !isTablet,
+            // Telepath: `TelepathFlags.smallerFolderSpacing`.
+            itemSideInset: TelepathFlags.smallerFolderSpacing ? 8.0 : 16.0
         ))
-        if self.isUnreadOnly {
-            panels.insert(HeaderPanelContainerComponent.Panel(
-                key: "unreadOnly",
-                orderIndex: -1,
-                component: AnyComponent(ChatListUnreadOnlyPanelComponent(
-                    theme: presentationData.theme,
-                    strings: presentationData.strings,
-                    action: { [weak self] in
-                        self?.setIsUnreadOnly(false)
-                    }
-                ))
-            ), at: 0)
-        }
-        return AnyComponent(HeaderPanelContainerComponent(
-            theme: presentationData.theme,
-            tabs: tabs,
-            panels: panels
-        ))
+        return tabs
     }
 
     /// As `ChatListControllerImpl.selectTab`: the Chats tab comes forward; the selected folder scrolls to top, another
@@ -338,6 +398,10 @@ extension ChatListV2Screen {
         var folderId = ChatListV2FolderId(id)
         if let filterId = folderId.filterId, self.shared.folders?.filters[filterId] == nil {
             folderId = .all
+        }
+        // Telepath: All Chats asked for while hidden (`TelepathFlags.hideAllChats`) opens, its tab still hidden.
+        if folderId == .all, let folders = self.shared.folders, !folders.order.contains(.all) {
+            self.telepathShowsHiddenAllChats = true
         }
         self.shared.switchToFolder?(folderId, nil)
     }
@@ -433,7 +497,8 @@ extension ChatListV2Screen {
             return false
         }
         var reorderedFilterIds: [Int32]?
-        if let reorderedItemIds = self.componentView?.headerHost?.tabsView?.reorderedItemIds {
+        // Telepath: the tabs may be over the tab bar (`TelepathFlags.foldersAtBottom`).
+        if let reorderedItemIds = self.componentView?.folderTabsView?.reorderedItemIds {
             reorderedFilterIds = reorderedItemIds.compactMap { item -> Int32? in
                 guard let value = item.base as? Int32 else {
                     return nil
@@ -498,6 +563,12 @@ extension ChatListV2Screen {
     /// "Show Unread" stays on across tabs, but ends on a folder that shows only unread chats by itself, or that has
     /// nothing unread (CLC:611-620).
     func folderBecameCurrent(_ id: ChatListV2FolderId) {
+        // Telepath: remembered for `TelepathFlags.openLastFolder` (nil: All Chats); a hidden All Chats that was opened
+        // goes once another folder is current.
+        TelepathFlags.setLastFolderId(id.filterId, accountPeerId: self.context.account.peerId.toInt64())
+        if id != .all && self.telepathShowsHiddenAllChats {
+            self.telepathShowsHiddenAllChats = false
+        }
         guard self.isUnreadOnly else {
             return
         }
@@ -534,5 +605,25 @@ extension ChatListV2Screen {
                 completion()
             }
         })
+    }
+}
+
+// Telepath: the chat folder options the folder tabs read (`TelepathFlags`), so that other options leave the tabs
+// alone.
+private struct ChatListV2TelepathFolderFlags: Equatable {
+    let folderBadge: Bool
+    let hideAllChats: Bool
+    let openLastFolder: Bool
+    let foldersAtBottom: Bool
+    let smallerFolderSpacing: Bool
+    let allChatsTitle: TelepathFlags.AllChatsTitle
+
+    init() {
+        self.folderBadge = TelepathFlags.folderBadge
+        self.hideAllChats = TelepathFlags.hideAllChats
+        self.openLastFolder = TelepathFlags.openLastFolder
+        self.foldersAtBottom = TelepathFlags.foldersAtBottom
+        self.smallerFolderSpacing = TelepathFlags.smallerFolderSpacing
+        self.allChatsTitle = TelepathFlags.allChatsTitle
     }
 }

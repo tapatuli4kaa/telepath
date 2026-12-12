@@ -145,7 +145,11 @@ private class AdMessagesHistoryContextImpl {
 
         self.stateValue = State(interPostInterval: nil, messages: [])
 
-        if messageId == nil {
+        if TelepathFlags.disableAds {
+            // Telepath: "disable ads" - emit one empty state so the chat history load does not wait. Assigning
+            // `stateValue` above does not emit, as property observers do not fire inside an initializer.
+            self.state.set(.single(State(interPostInterval: nil, messages: [])))
+        } else if messageId == nil {
             self.state.set(CachedState.getCached(postbox: account.postbox, peerId: peerId)
             |> mapToSignal { cachedState -> Signal<State, NoError> in
                 if let cachedState = cachedState, cachedState.timestamp >= Int32(Date().timeIntervalSince1970) - 5 * 60 {
@@ -180,7 +184,12 @@ private class AdMessagesHistoryContextImpl {
         let accountPeerId = self.account.peerId
         let account = self.account
         let messageId = self.messageId
-        
+
+        // Telepath: "disable ads" - sponsored messages are never fetched; the state stays at the empty value from init.
+        if TelepathFlags.disableAds {
+            return
+        }
+
         let signal: Signal<(interPostInterval: Int32?, startDelay: Int32?, betweenDelay: Int32?, messages: [Message]), NoError> = account.postbox.transaction { transaction -> Api.InputPeer? in
             return transaction.getPeer(peerId).flatMap(apiInputPeer)
         }

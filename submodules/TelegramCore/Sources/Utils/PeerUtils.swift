@@ -23,6 +23,11 @@ extension Array where Element == RestrictionRule {
 
 public extension Peer {
     var debugDisplayTitle: String {
+        // Telepath: drawn on screen in many places (reply panels, reply quotes, notifications), so it follows
+        // "fix invisible name" like `EnginePeer.displayTitle`.
+        if TelepathFlags.fixInvisibleName {
+            return telepathSanitizedPeerTitle(self)
+        }
         switch self {
         case let user as TelegramUser:
             return user.nameOrPhone

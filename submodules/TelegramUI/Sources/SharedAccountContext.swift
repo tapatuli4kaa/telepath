@@ -394,6 +394,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         self.notificationController = notificationController
         self.hasInAppPurchases = hasInAppPurchases
         self.testingEnvironment = testingEnvironment
+        // Telepath: "Lowercase interface" and "Show touches" for the modules that cannot read TelepathFlags.
+        TelepathInterfaceOptions.install()
 
         self.accountManager.mediaBox.fetchCachedResourceRepresentation = { (resource, representation) -> Signal<EngineCachedMediaResourceRepresentationResult, NoError> in
             return fetchCachedSharedResourceRepresentation(accountManager: accountManager, resource: resource, representation: representation)

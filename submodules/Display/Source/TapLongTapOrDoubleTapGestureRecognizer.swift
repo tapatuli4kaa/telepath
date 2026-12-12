@@ -54,6 +54,10 @@ private class TapLongTapOrDoubleTapGestureRecognizerTimerTarget: NSObject {
     @objc func holdEvent() {
         self.target?.holdEvent()
     }
+    
+    @objc func doubleTapEvent() {
+        self.target?.doubleTapEvent()
+    }
 }
 
 public enum TapLongTapOrDoubleTapGesture {
@@ -91,6 +95,18 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
     private var timer: Foundation.Timer?
     public private(set) var lastRecognizedGestureAndLocation: (TapLongTapOrDoubleTapGesture, CGPoint)?
     
+    /// Telepath: triple-tap reaction (from Patchgram). Asked when a second tap lands: true holds the double tap until the
+    /// triple-tap window passes, so that a third tap can be reported instead. A triple tap is reported as
+    /// `.doubleTap` with `lastRecognizedTripleTap` set, which keeps every existing `switch` over the
+    /// gesture exhaustive. Nil or false: a double tap is reported the moment the second tap lands, as before.
+    public var waitsForTripleTap: (() -> Bool)?
+    public private(set) var lastRecognizedTripleTap: Bool = false
+    /// Where the second tap landed while a double tap waits for a third one.
+    private var pendingDoubleTapLocation: CGPoint?
+    private static let tripleTapTimeout: Double = 0.2
+    /// A held second tap that moves further than this stops waiting and is a double tap at once.
+    private static let pendingDoubleTapMaximumMovement: CGFloat = 10.0
+    
     /// How far, in points, a touch may move and still be a tap or a long tap. The 2pt default keeps a tap in a scrolling
     /// list (a message bubble) from holding on to what becomes a scroll; a control outside one (the chat title) can allow
     /// a finger's natural drift, as UIKit's own gestures do, or a tap that moves 3pt is lost.
@@ -118,6 +134,7 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
         self.timer?.invalidate()
         self.timer = nil
         self.touchLocationAndTimestamp = nil
+        self.pendingDoubleTapLocation = nil
         self.tapCount = 0
         self.touchCount = 0
         self.hapticFeedback = nil
@@ -196,6 +213,18 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
         self.state = .ended
     }
     
+    fileprivate func doubleTapEvent() {
+        self.timer?.invalidate()
+        self.timer = nil
+        guard let location = self.pendingDoubleTapLocation else {
+            return
+        }
+        self.pendingDoubleTapLocation = nil
+        self.lastRecognizedTripleTap = false
+        self.lastRecognizedGestureAndLocation = (.doubleTap, location)
+        self.state = .ended
+    }
+    
     fileprivate func holdEvent() {
         self.timer?.invalidate()
         self.timer = nil
@@ -210,6 +239,7 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
     
     override public func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         self.lastRecognizedGestureAndLocation = nil
+        self.lastRecognizedTripleTap = false
         
         super.touchesBegan(touches, with: event)
         
@@ -236,11 +266,29 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
             }
             
             self.tapCount += 1
-            if self.tapCount == 2 && self.touchCount == 1 {
+            if let pendingDoubleTapLocation = self.pendingDoubleTapLocation {
+                // A touch while a double tap waits: one finger is the third tap, anything else ends the wait
+                // with the double tap it was holding.
                 self.timer?.invalidate()
                 self.timer = nil
-                self.lastRecognizedGestureAndLocation = (.doubleTap, self.location(in: self.view))
+                self.pendingDoubleTapLocation = nil
+                if self.touchCount == 1 {
+                    self.lastRecognizedTripleTap = true
+                    self.lastRecognizedGestureAndLocation = (.doubleTap, self.location(in: self.view))
+                } else {
+                    self.lastRecognizedGestureAndLocation = (.doubleTap, pendingDoubleTapLocation)
+                }
                 self.state = .ended
+            } else if self.tapCount == 2 && self.touchCount == 1 {
+                self.timer?.invalidate()
+                self.timer = nil
+                let location = self.location(in: self.view)
+                if let waitsForTripleTap = self.waitsForTripleTap, waitsForTripleTap() {
+                    self.pendingDoubleTapLocation = location
+                } else {
+                    self.lastRecognizedGestureAndLocation = (.doubleTap, location)
+                    self.state = .ended
+                }
             } else {
                 let touchLocationAndTimestamp = (touch.location(in: self.view), CACurrentMediaTime())
                 self.touchLocationAndTimestamp = touchLocationAndTimestamp
@@ -291,6 +339,17 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
             return
         }
         
+        if let pendingDoubleTapLocation = self.pendingDoubleTapLocation {
+            // The second tap is measured from where it landed, not from the first tap.
+            let location = touch.location(in: self.view)
+            let distance = CGPoint(x: location.x - pendingDoubleTapLocation.x, y: location.y - pendingDoubleTapLocation.y)
+            let maximumMovement = TapLongTapOrDoubleTapGestureRecognizer.pendingDoubleTapMaximumMovement
+            if distance.x * distance.x + distance.y * distance.y > maximumMovement * maximumMovement {
+                self.doubleTapEvent()
+            }
+            return
+        }
+        
         if let touch = touches.first, let (touchLocation, _) = self.touchLocationAndTimestamp {
             let location = touch.location(in: self.view)
             let distance = CGPoint(x: location.x - touchLocation.x, y: location.y - touchLocation.y)
@@ -328,6 +387,16 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
         if let (gesture, location) = self.lastRecognizedGestureAndLocation, case .longTap = gesture, self.recognizedLongTap {
             self.externalEnded?((self.view, location))
             self.state = .cancelled
+            return
+        }
+        
+        if self.pendingDoubleTapLocation != nil {
+            // The second tap is up: the double tap stands unless a third tap lands within the window.
+            if self.touchCount <= 0 {
+                let timer = Timer(timeInterval: TapLongTapOrDoubleTapGestureRecognizer.tripleTapTimeout, target: TapLongTapOrDoubleTapGestureRecognizerTimerTarget(target: self), selector: #selector(TapLongTapOrDoubleTapGestureRecognizerTimerTarget.doubleTapEvent), userInfo: nil, repeats: false)
+                self.timer = timer
+                RunLoop.main.add(timer, forMode: .common)
+            }
             return
         }
         

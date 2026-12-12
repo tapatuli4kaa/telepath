@@ -967,25 +967,51 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
         }
     }
     
-    public func updateAvailableFilters(_ availableFilters: [ChatListContainerNodeFilter], limit: Int32?) {
-        if self.availableFilters != availableFilters {
-            let apply: () -> Void = { [weak self] in
-                guard let strongSelf = self else {
-                    return
+    // Telepath: `selectedFilter` is the tab to switch to when the current one is gone and All Chats is hidden
+    // (`TelepathFlags.hideAllChats`).
+    public func updateAvailableFilters(_ availableFilters: [ChatListContainerNodeFilter], limit: Int32?, selectedFilter: ChatListFilterTabEntryId) {
+        // Telepath: with All Chats among the filters, as before.
+        if availableFilters.contains(where: { $0.id == .all }) {
+            if self.availableFilters != availableFilters {
+                let apply: () -> Void = { [weak self] in
+                    guard let strongSelf = self else {
+                        return
+                    }
+                    strongSelf.availableFilters = availableFilters
+                    strongSelf.filtersLimit = limit
+                    if let (layout, navigationBarHeight, visualNavigationHeight, originalNavigationHeight, cleanNavigationBarHeight, insets, isReorderingFilters, isEditing, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset) = strongSelf.validLayout {
+                        strongSelf.update(layout: layout, navigationBarHeight: navigationBarHeight, visualNavigationHeight: visualNavigationHeight, originalNavigationHeight: originalNavigationHeight, cleanNavigationBarHeight: cleanNavigationBarHeight, insets: insets, isReorderingFilters: isReorderingFilters, isEditing: isEditing, inlineNavigationLocation: inlineNavigationLocation, inlineNavigationTransitionFraction: inlineNavigationTransitionFraction, storiesInset: storiesInset, transition: .immediate)
+                    }
                 }
-                strongSelf.availableFilters = availableFilters
-                strongSelf.filtersLimit = limit
-                if let (layout, navigationBarHeight, visualNavigationHeight, originalNavigationHeight, cleanNavigationBarHeight, insets, isReorderingFilters, isEditing, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset) = strongSelf.validLayout {
-                    strongSelf.update(layout: layout, navigationBarHeight: navigationBarHeight, visualNavigationHeight: visualNavigationHeight, originalNavigationHeight: originalNavigationHeight, cleanNavigationBarHeight: cleanNavigationBarHeight, insets: insets, isReorderingFilters: isReorderingFilters, isEditing: isEditing, inlineNavigationLocation: inlineNavigationLocation, inlineNavigationTransitionFraction: inlineNavigationTransitionFraction, storiesInset: storiesInset, transition: .immediate)
-                }
-            }
-            if !availableFilters.contains(where: { $0.id == self.selectedId }) {
-                self.switchToFilter(id: .all, completion: {
+                if !availableFilters.contains(where: { $0.id == self.selectedId }) {
+                    self.switchToFilter(id: .all, completion: {
+                        apply()
+                    })
+                } else {
                     apply()
-                })
-            } else {
-                apply()
+                }
             }
+            return
+        }
+        // Telepath: All Chats hidden: the filters are published before a replacement is selected, rather than after a
+        // switch back to the unavailable All Chats tab.
+        guard self.availableFilters != availableFilters || self.filtersLimit != limit else {
+            return
+        }
+        self.availableFilters = availableFilters
+        self.filtersLimit = limit
+        if let pendingItemNode = self.pendingItemNode, !availableFilters.contains(where: { $0.id == pendingItemNode.0 }) {
+            pendingItemNode.2.dispose()
+            self.pendingItemNode = nil
+        }
+        if !availableFilters.contains(where: { $0.id == self.selectedId }) {
+            let replacementId = availableFilters.contains(where: { $0.id == selectedFilter }) ? selectedFilter : availableFilters.first?.id
+            if let replacementId {
+                self.switchToFilter(id: replacementId, animated: false)
+            }
+        }
+        if let (layout, navigationBarHeight, visualNavigationHeight, originalNavigationHeight, cleanNavigationBarHeight, insets, isReorderingFilters, isEditing, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset) = self.validLayout {
+            self.update(layout: layout, navigationBarHeight: navigationBarHeight, visualNavigationHeight: visualNavigationHeight, originalNavigationHeight: originalNavigationHeight, cleanNavigationBarHeight: cleanNavigationBarHeight, insets: insets, isReorderingFilters: isReorderingFilters, isEditing: isEditing, inlineNavigationLocation: inlineNavigationLocation, inlineNavigationTransitionFraction: inlineNavigationTransitionFraction, storiesInset: storiesInset, transition: .immediate)
         }
     }
     
@@ -1040,6 +1066,11 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
     
     public func switchToFilter(id: ChatListFilterTabEntryId, animated: Bool = true, completion: (() -> Void)? = nil) {
         self.onFilterSwitch?()
+        // Telepath: (hidden All Chats) a switch without animation drops a pending one to another tab.
+        if !animated, let pendingItemNode = self.pendingItemNode, pendingItemNode.0 != id {
+            pendingItemNode.2.dispose()
+            self.pendingItemNode = nil
+        }
         if id != self.selectedId, let index = self.availableFilters.firstIndex(where: { $0.id == id }) {
             if let itemNode = self.itemNodes[id] {
                 guard let (layout, navigationBarHeight, visualNavigationHeight, originalNavigationHeight, cleanNavigationBarHeight, insets, isReorderingFilters, isEditing, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset) = self.validLayout else {
@@ -1310,6 +1341,8 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private var tapRecognizer: UITapGestureRecognizer?
     var navigationBar: NavigationBar?
     let navigationBarView = ComponentView<Empty>()
+    // Telepath: the folder tabs over the tab bar (`TelepathFlags.foldersAtBottom`).
+    let folderTabsView = ComponentView<Empty>()
     weak var controller: ChatListControllerImpl?
     
     private var toolbar: ComponentView<Empty>?
@@ -1590,7 +1623,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.searchDisplayController?.updatePresentationData(presentationData)
     }
     
-    private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat) {
+    // Telepath: also returns the folder tabs, which `containerLayoutUpdated` puts over the tab bar when
+    // `TelepathFlags.foldersAtBottom` is on.
+    private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (tabs: AnyComponent<Empty>?, navigationHeight: CGFloat, storiesInset: CGFloat) {
         let headerContent = self.controller?.updateHeaderContent()
         
         var panels: [HeaderPanelContainerComponent.Panel] = []
@@ -1694,9 +1729,11 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         
         var navigationHeaderPanels: AnyComponent<Empty>?
+        // Telepath: declared outside, to be returned.
+        var tabs: AnyComponent<Empty>?
         if self.controller?.tabContainerData != nil || !panels.isEmpty {
-            var tabs: AnyComponent<Empty>?
-            if let tabContainerData = self.controller?.tabContainerData, tabContainerData.0.count > 1 {
+            // Telepath: with All Chats hidden (`TelepathFlags.hideAllChats`) a single folder still shows its tab.
+            if let tabContainerData = self.controller?.tabContainerData, tabContainerData.0.count > 1 || (!tabContainerData.0.isEmpty && !tabContainerData.0.contains(where: { $0.id == .all })) {
                 let folderFilterIndex: (ChatListFilterTabEntryId, [ChatListFilterTabEntry]) -> Int? = { id, entries in
                     var index = 0
                     for entry in entries {
@@ -1752,7 +1789,15 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                         switch entry {
                         case .all:
                             id = Int32.min
-                            title = HorizontalTabsComponent.Tab.Title(text: self.presentationData.strings.ChatList_Tabs_All, entities: [], enableAnimations: false)
+                            // Telepath: `TelepathFlags.allChatsTitle`.
+                            let allChatsText: String
+                            switch TelepathFlags.allChatsTitle {
+                            case .long:
+                                allChatsText = self.presentationData.strings.ChatList_Tabs_AllChats
+                            case .automatic, .short:
+                                allChatsText = self.presentationData.strings.ChatList_Tabs_All
+                            }
+                            title = HorizontalTabsComponent.Tab.Title(text: allChatsText, entities: [], enableAnimations: false)
                             isMainTab = true
                         case let .filter(idValue, text, unread):
                             id = AnyHashable(idValue)
@@ -1848,13 +1893,16 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                     },
                     selectedTab: selectedTab,
                     isEditing: isEditing,
-                    liftWhileSwitching: layout.deviceMetrics.type != .tablet
+                    liftWhileSwitching: layout.deviceMetrics.type != .tablet,
+                    // Telepath: `TelepathFlags.smallerFolderSpacing`.
+                    itemSideInset: TelepathFlags.smallerFolderSpacing ? 8.0 : 16.0
                 ))
             }
                 
             navigationHeaderPanels = AnyComponent(HeaderPanelContainerComponent(
                 theme: self.presentationData.theme,
-                tabs: tabs,
+                // Telepath: the tabs go to the bottom with `TelepathFlags.foldersAtBottom` (`tabContainerData.1`).
+                tabs: (self.controller?.tabContainerData?.1 ?? false) ? nil : tabs,
                 panels: panels
             ))
         }
@@ -1980,9 +2028,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             }
             transition.setFrame(view: navigationBarComponentView, frame: CGRect(origin: CGPoint(), size: navigationBarSize))
             
-            return (navigationBarSize.height, 0.0)
+            return (tabs, navigationBarSize.height, 0.0)
         } else {
-            return (0.0, 0.0)
+            return (tabs, 0.0, 0.0)
         }
     }
     
@@ -2099,6 +2147,42 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         insets.top += navigationBarHeight
         insets.left += layout.safeInsets.left
         insets.right += layout.safeInsets.right
+        
+        // Telepath: `TelepathFlags.foldersAtBottom` (`tabContainerData.1`): the folder tabs float over the tab bar,
+        // out of search, and the lists end above them.
+        let displayFolderTabsAtBottom = (self.controller?.tabContainerData?.1 ?? false) && self.isSearchDisplayControllerActive == nil && navigationBarLayout.tabs != nil
+        var folderTabsSize = CGSize()
+        if displayFolderTabsAtBottom {
+            folderTabsSize = self.folderTabsView.update(
+                transition: ComponentTransition(transition),
+                component: AnyComponent(HeaderPanelContainerComponent(
+                    theme: self.presentationData.theme,
+                    tabs: navigationBarLayout.tabs,
+                    panels: []
+                )),
+                environment: {},
+                containerSize: layout.size
+            )
+        }
+        if displayFolderTabsAtBottom && folderTabsSize.height > 0.0 {
+            insets.bottom += folderTabsSize.height + 24.0
+        }
+        if displayFolderTabsAtBottom, folderTabsSize.height > 0.0, let folderTabsView = self.folderTabsView.view {
+            folderTabsView.layer.removeAnimation(forKey: "opacity")
+            if folderTabsView.superview == nil {
+                self.view.addSubview(folderTabsView)
+                folderTabsView.alpha = 0.0
+            }
+            let folderTabsBottomInset = layout.insets(options: []).bottom
+            ComponentTransition(transition).setFrame(view: folderTabsView, frame: CGRect(origin: CGPoint(x: 0.0, y: layout.size.height - folderTabsBottomInset - folderTabsSize.height - 16.0), size: folderTabsSize))
+            ComponentTransition(transition).setAlpha(view: folderTabsView, alpha: 1.0)
+        } else if let folderTabsView = self.folderTabsView.view, folderTabsView.superview != nil {
+            ComponentTransition(transition).setAlpha(view: folderTabsView, alpha: 0.0, completion: { [weak folderTabsView] completed in
+                if completed {
+                    folderTabsView?.removeFromSuperview()
+                }
+            })
+        }
         
         if let toolbarData = self.toolbarData {
             var panelsBottomInset: CGFloat = layout.insets(options: []).bottom

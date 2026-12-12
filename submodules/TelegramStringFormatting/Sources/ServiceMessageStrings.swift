@@ -2101,7 +2101,8 @@ public func universalServiceMessageString(presentationData: (PresentationTheme, 
                 } else {
                     var compactPeerName = ""
                     if let authorSignature = message.forwardInfo?.authorSignature {
-                        compactPeerName = authorSignature
+                        // Telepath: "fix invisible name" - a plain-text name is sanitized too.
+                        compactPeerName = telepathSanitizedSignature(authorSignature)
                     } else if let author = message.forwardInfo?.author {
                         compactPeerName = EnginePeer(author).compactDisplayTitle
                     } else if let source = message.forwardInfo?.source {

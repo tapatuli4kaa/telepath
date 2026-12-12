@@ -181,6 +181,11 @@ final class ProfileHeaderView: UIView {
     /// three slots.
     private let statusMark = ComponentView<Empty>()
     private let verificationMark = ComponentView<Empty>()
+    /// Telepath: the user's badges (`ProfileSnapshot.telepathLeftBadgeFileIds`/`telepathRightBadgeFileIds`), at most three a
+    /// side: the left ones before the verifier's icon, the right ones after the credibility mark. They ride the name as
+    /// the marks do.
+    private let telepathLeftMarks: [ComponentView<Empty>] = (0 ..< 3).map { _ in ComponentView<Empty>() }
+    private let telepathRightMarks: [ComponentView<Empty>] = (0 ..< 3).map { _ in ComponentView<Empty>() }
     let statusLabel = ProfileTintText()
     private let level = ComponentView<Empty>()
     /// The colours last applied: a change under an animated transition is a theme update (a coloured profile's look
@@ -240,7 +245,8 @@ final class ProfileHeaderView: UIView {
 
     /// The views beside the name and the status that move with them (the badge, the level).
     var nameFollowers: [UIView] {
-        return [self.verificationMark.view, self.statusMark.view, self.badge.view].compactMap { view in
+        // Telepath: the badges follow the name too.
+        return ([self.verificationMark.view, self.statusMark.view, self.badge.view] + (self.telepathLeftMarks + self.telepathRightMarks).map { $0.view }).compactMap { view in
             guard let view, !view.isHidden else {
                 return nil
             }
@@ -252,7 +258,8 @@ final class ProfileHeaderView: UIView {
     /// on the right the emoji status (6 pt after the name) and the credibility mark (4 pt after the status, or 6 after
     /// the name).
     static func markRooms(_ snapshot: ProfileSnapshot) -> (left: CGFloat, right: CGFloat) {
-        let left: CGFloat = snapshot.verificationIconFileId != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0
+        // Telepath: `var`, the badges add to it below.
+        var left: CGFloat = snapshot.verificationIconFileId != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0
         var right: CGFloat = 0.0
         if snapshot.emojiStatusFileId != nil {
             right += ProfileHeaderView.badgeGap + ProfileHeaderView.emojiStatusBadgeSize
@@ -260,6 +267,11 @@ final class ProfileHeaderView: UIView {
         let credibilitySize = ProfileHeaderView.badgeSize(snapshot.badge)
         if credibilitySize > 0.0 {
             right += (right > 0.0 ? 4.0 : ProfileHeaderView.badgeGap) + credibilitySize
+        }
+        // Telepath: each badge takes an emoji status's size and a 4 pt gap (6 pt after the name when it comes first).
+        left += CGFloat(min(3, snapshot.telepathLeftBadgeFileIds.count)) * (ProfileHeaderView.emojiStatusBadgeSize + 4.0)
+        for _ in 0 ..< min(3, snapshot.telepathRightBadgeFileIds.count) {
+            right += (right > 0.0 ? 4.0 : ProfileHeaderView.badgeGap) + ProfileHeaderView.emojiStatusBadgeSize
         }
         return (left, right)
     }
@@ -699,6 +711,9 @@ final class ProfileHeaderView: UIView {
             }
         }
 
+        // Telepath: where the right badges start, after the credibility mark when there is one (set below).
+        var telepathRightMinX = credibilityMinX
+
         // The credibility mark, after the emoji status (or 6 pt after the last line).
         if let badge = snapshot.badge {
             let content: EmojiStatusComponent.Content
@@ -752,9 +767,70 @@ final class ProfileHeaderView: UIView {
                 let badgeFrame = CGRect(x: credibilityMinX, y: lastLineCenterY - size.height / 2.0, width: size.width, height: size.height)
                 transition.setFrame(view: badgeView, frame: badgeFrame)
                 self.rest.markCenters[ObjectIdentifier(badgeView)] = CGPoint(x: badgeFrame.midX, y: badgeFrame.midY)
+                // Telepath
+                telepathRightMinX = badgeFrame.maxX + 4.0
             }
         } else {
             self.badge.view?.isHidden = true
+        }
+
+        // Telepath: the badges, drawn as the emoji status is. The left ones end 4 pt before the verifier's icon (or the
+        // first line), first badge leftmost; the right ones follow the credibility mark. A tap does nothing yet.
+        do {
+            let leftFileIds = Array(snapshot.telepathLeftBadgeFileIds.prefix(self.telepathLeftMarks.count))
+            let rightFileIds = Array(snapshot.telepathRightBadgeFileIds.prefix(self.telepathRightMarks.count))
+            var leftMaxX = firstLineMinX - (snapshot.verificationIconFileId != nil ? markSize.width + 4.0 : 0.0)
+            var leftFrames: [CGRect] = []
+            for _ in 0 ..< leftFileIds.count {
+                let frame = CGRect(x: leftMaxX - 4.0 - markSize.width, y: firstLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
+                leftFrames.insert(frame, at: 0)
+                leftMaxX = frame.minX
+            }
+            var rightFrames: [CGRect] = []
+            var rightMinX = telepathRightMinX
+            for _ in 0 ..< rightFileIds.count {
+                let frame = CGRect(x: rightMinX, y: lastLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
+                rightFrames.append(frame)
+                rightMinX = frame.maxX + 4.0
+            }
+            let sides: [([ComponentView<Empty>], [Int64], [CGRect])] = [
+                (self.telepathLeftMarks, leftFileIds, leftFrames),
+                (self.telepathRightMarks, rightFileIds, rightFrames)
+            ]
+            for (marks, fileIds, frames) in sides {
+                for (index, mark) in marks.enumerated() {
+                    if index >= fileIds.count {
+                        mark.view?.isHidden = true
+                        continue
+                    }
+                    let _ = mark.update(
+                        transition: markTransition,
+                        component: AnyComponent(EmojiStatusComponent(
+                            context: context,
+                            animationCache: context.animationCache,
+                            animationRenderer: context.animationRenderer,
+                            content: .animation(content: self.markEmoji(fileIds[index]), size: CGSize(width: 80.0, height: 80.0), placeholderColor: theme.list.mediaPlaceholderColor, themeColor: colors.premiumBadge, loopMode: .forever),
+                            size: markSize,
+                            isVisibleForAnimations: true,
+                            useSharedAnimation: true,
+                            action: nil
+                        )),
+                        environment: {},
+                        containerSize: markSize
+                    )
+                    if let view = mark.view {
+                        if view.superview == nil {
+                            self.addSubview(view)
+                        }
+                        view.isHidden = false
+                        view.transform = .identity
+                        view.alpha = 1.0
+                        let frame = frames[index]
+                        transition.setFrame(view: view, frame: frame)
+                        self.rest.markCenters[ObjectIdentifier(view)] = CGPoint(x: frame.midX, y: frame.midY)
+                    }
+                }
+            }
         }
 
         // Status, shifted right of the band centre when a level badge sits left of it (and left when "when?" follows it).
@@ -1032,7 +1108,8 @@ final class ProfileHeaderView: UIView {
         writer.center(self.titleLineLabel, CGPoint(x: rest.bandMidX + titles.titleShift - titles.nameCenter.x + nameSize.width / 2.0, y: nameSize.height / 2.0))
         writer.transform(self.titleLineLabel, CGAffineTransform(scaleX: titles.titleLineScale, y: titles.titleLineScale))
         writer.alpha(self.titleLineLabel, titles.titleLineAlpha)
-        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view] {
+        // Telepath: the badges ride the name as the marks do.
+        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view] + (self.telepathLeftMarks + self.telepathRightMarks).map({ $0.view }) {
             guard let view, let markRest = rest.markCenters[ObjectIdentifier(view)] else {
                 continue
             }

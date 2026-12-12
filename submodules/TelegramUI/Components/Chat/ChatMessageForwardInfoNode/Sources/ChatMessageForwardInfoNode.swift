@@ -304,6 +304,9 @@ public class ChatMessageForwardInfoNode: ASDisplayNode {
         let viaBotNodeLayout = TextNode.asyncLayout(maybeNode?.viaBotNode)
         
         return { context, presentationData, strings, type, peer, authorName, inlineBotName, psaType, storyData, constrainedSize in
+            // Telepath: "fix invisible name" - a hidden sender's name or a signature is plain text, so it is sanitized here
+            // for every bubble kind that draws a forward header.
+            let authorName = authorName.map(telepathSanitizedSignature)
             let fontSize = floor(presentationData.fontSize.baseDisplaySize * 14.0 / 17.0)
             let prefixFont = Font.regular(fontSize)
             let peerFont = Font.medium(fontSize)

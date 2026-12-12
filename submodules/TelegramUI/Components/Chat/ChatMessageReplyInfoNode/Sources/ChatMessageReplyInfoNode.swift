@@ -313,7 +313,8 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                         let rawTitleString = EnginePeer(author).displayTitle(strings: arguments.strings, displayOrder: arguments.presentationData.nameDisplayOrder)
                         titleString = NSAttributedString(string: rawTitleString, font: titleFont, textColor: titleColor)
                     } else if let authorSignature = forwardInfo.authorSignature {
-                        let rawTitleString = authorSignature
+                        // Telepath: "fix invisible name" - a plain-text name is sanitized too.
+                        let rawTitleString = telepathSanitizedSignature(authorSignature)
                         titleString = NSAttributedString(string: rawTitleString, font: titleFont, textColor: titleColor)
                     }
                 }

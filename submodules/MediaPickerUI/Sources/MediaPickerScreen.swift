@@ -478,6 +478,15 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
         fileprivate var modernCameraHasLivePreview = true
         fileprivate var isModernCameraInvalidated = false
         fileprivate var isModernCameraHandedOff = false
+
+        // Telepath: tapping the plate reveals the camera preview for this picker only; the setting stays off and the
+        // next opening starts covered again.
+        fileprivate var telepathCameraPreviewRevealed: Bool = false
+        fileprivate var telepathCameraPreviewPlateView: TelepathCameraPreviewPlateView?
+
+        fileprivate var telepathCameraPreviewEnabled: Bool {
+            return TelepathFlags.galleryCameraPreview || self.telepathCameraPreviewRevealed
+        }
         fileprivate var chatCameraCaptureState: Bool?
         private var isChatCameraCaptureUpdateScheduled = false
         
@@ -909,7 +918,8 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
             let isSimulator = false
             #endif
             let isIpad = LegacyCameraImpl.shared.isIpad
-            let cameraCellBranch = mediaPickerCameraCellBranch(
+            // Telepath: "camera in gallery" off - no camera tile at all.
+            let cameraCellBranch: MediaPickerCameraCellBranch = !TelepathFlags.galleryCamera ? .none : mediaPickerCameraCellBranch(
                 flagOn: controller.context.routesToChatMediaEditorV2(.inlineCameraCell) && controller.preparedCompletion != nil && controller.opensChatCameraWithHolder,
                 subject: cameraCellSubject,
                 isIpad: isIpad,
@@ -919,7 +929,8 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
             
             switch cameraCellBranch {
             case .legacyAttachmentCamera:
-                let enableAnimations = self.controller?.context.sharedContext.energyUsageSettings.fullTranslucency ?? true
+                // Telepath: no live preview while "camera preview in gallery" is off (parenthesised: ?? binds looser than &&).
+                let enableAnimations = (self.controller?.context.sharedContext.energyUsageSettings.fullTranslucency ?? true) && self.telepathCameraPreviewEnabled
   
                 let cameraView = TGAttachmentCameraView(forSelfPortrait: false, videoModeByDefault: controller.bannedSendPhotos != nil && controller.bannedSendVideos == nil)!
                 cameraView.clipsToBounds = true
@@ -941,6 +952,15 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                 }
                 
                 self.gridHost.cameraHostView.addSubview(cameraView)
+                if !self.telepathCameraPreviewEnabled {
+                    // Telepath: "camera preview in gallery" off - a plate covers the tile until tapped.
+                    let plateView = TelepathCameraPreviewPlateView(theme: self.presentationData.theme)
+                    plateView.pressed = { [weak self] in
+                        self?.telepathRevealCameraPreview()
+                    }
+                    self.telepathCameraPreviewPlateView = plateView
+                    self.gridHost.cameraHostView.addSubview(plateView)
+                }
                 self.gridHost.headerHostNode.addSubnode(self.cameraActivateAreaNode)
             case .chatCamera:
                 let cameraImpl = LegacyCameraImpl.shared
@@ -952,7 +972,8 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                 cameraPreviewView.addGestureRecognizer(tapGestureRecognizer)
                 self.modernCameraTapGestureRecognizer = tapGestureRecognizer
 
-                let enableAnimations = controller.context.sharedContext.energyUsageSettings.fullTranslucency
+                // Telepath: with "camera preview in gallery" off the cell keeps its placeholder.
+                let enableAnimations = controller.context.sharedContext.energyUsageSettings.fullTranslucency && self.telepathCameraPreviewEnabled
                 self.modernCameraHasLivePreview = enableAnimations
 
                 // Without a live preview the session is stopped right after its first frames (the camera starts
@@ -967,6 +988,15 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                 }
 
                 self.cameraWrapperView.addSubview(cameraPreviewView)
+                if !self.telepathCameraPreviewEnabled {
+                    // Telepath: "camera preview in gallery" off - a plate covers the tile until tapped.
+                    let plateView = TelepathCameraPreviewPlateView(theme: self.presentationData.theme)
+                    plateView.pressed = { [weak self] in
+                        self?.telepathRevealCameraPreview()
+                    }
+                    self.telepathCameraPreviewPlateView = plateView
+                    self.cameraWrapperView.addSubview(plateView)
+                }
 
                 self.cameraActivateAreaNode.activate = { [weak self] in
                     self?.cameraTapped()
@@ -1020,6 +1050,15 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                 }
                 
                 self.cameraWrapperView.addSubview(cameraPreviewView)
+                if !self.telepathCameraPreviewEnabled {
+                    // Telepath: "camera preview in gallery" off - a plate covers the tile until tapped.
+                    let plateView = TelepathCameraPreviewPlateView(theme: self.presentationData.theme)
+                    plateView.pressed = { [weak self] in
+                        self?.telepathRevealCameraPreview()
+                    }
+                    self.telepathCameraPreviewPlateView = plateView
+                    self.cameraWrapperView.addSubview(plateView)
+                }
                 
                 let setupCamera = {
                     let camera = cameraImpl.makeCamera(
@@ -1035,7 +1074,10 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                         secondaryPreviewView: nil
                     )
                     self.modernCamera = camera
-                    camera.startCapture()
+                    // Telepath: capture starts only with the preview on (updateIsCameraActive does not run on first setup).
+                    if self.telepathCameraPreviewEnabled {
+                        camera.startCapture()
+                    }
                 }
                 
                 if case .assets(nil, .createAvatar) = controller.subject {
@@ -1192,11 +1234,42 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
             )
         }
         
+        // Telepath: the plate was tapped - the preview starts for this picker.
+        fileprivate func telepathRevealCameraPreview() {
+            guard !self.telepathCameraPreviewRevealed else {
+                return
+            }
+            self.telepathCameraPreviewRevealed = true
+            self.telepathCameraPreviewPlateView?.removeFromSuperview()
+            self.telepathCameraPreviewPlateView = nil
+
+            // Only one of the paths is live. The chat camera cell starts its session through its own capture policy,
+            // which now sees a live preview.
+            self.cameraView?.startPreview()
+            if self.cameraCellBranch == .chatCamera {
+                self.modernCameraHasLivePreview = self.controller?.context.sharedContext.energyUsageSettings.fullTranslucency ?? true
+                if self.modernCameraHasLivePreview, let cameraPreviewView = self.modernCameraView {
+                    let _ = (cameraPreviewView.isPreviewing
+                    |> filter { $0 }
+                    |> take(1)
+                    |> deliverOnMainQueue).startStandalone(next: { [weak self] _ in
+                        self?.modernCameraView?.removePlaceholder(delay: 0.35)
+                    })
+                }
+                self.updateIsCameraActive()
+            } else {
+                self.modernCamera?.startCapture()
+            }
+        }
+
         func updateIsCameraActive() {
             let isCameraActive = !self.isSuspended && !self.hasGallery && self.isCameraPreviewVisible
             if let cameraView = self.cameraView {
                 if isCameraActive {
-                    cameraView.resumePreview()
+                    // Telepath: with the preview off the capture session is never started.
+                    if self.telepathCameraPreviewEnabled {
+                        cameraView.resumePreview()
+                    }
                 } else {
                     cameraView.pausePreview()
                 }
@@ -1204,8 +1277,11 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                 if self.cameraCellBranch == .chatCamera {
                     self.scheduleChatCameraCaptureUpdate()
                 } else if isCameraActive {
-                    cameraView.isEnabled = true
-                    camera.startCapture()
+                    // Telepath: with the preview off the capture session is never started.
+                    if self.telepathCameraPreviewEnabled {
+                        cameraView.isEnabled = true
+                        camera.startCapture()
+                    }
                 } else {
                     cameraView.isEnabled = false
                     camera.stopCapture()
@@ -2555,12 +2631,23 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                     } else if cameraView.superview == self.gridHost.cameraHostView {
                         transition.updateFrame(view: cameraView, frame: hostCameraRect)
                     }
+                    // Telepath: the plate sits next to the legacy tile in the camera host, or inside the wrapper for the
+                    // modern one.
+                    if let plateView = self.telepathCameraPreviewPlateView {
+                        if plateView.superview == self.cameraWrapperView {
+                            transition.updateFrame(view: plateView, frame: CGRect(origin: CGPoint(), size: cameraRect.size))
+                        } else {
+                            transition.updateFrame(view: plateView, frame: hostCameraRect)
+                        }
+                    }
                     self.cameraActivateAreaNode.frame = self.gridHost.cameraAccessibilityFrame(for: cameraRect)
                     self.cameraWrapperView.isHidden = false
                     cameraView.isHidden = false
+                    self.telepathCameraPreviewPlateView?.isHidden = false
                 } else {
                     self.cameraWrapperView.isHidden = true
                     cameraView.isHidden = true
+                    self.telepathCameraPreviewPlateView?.isHidden = true
                 }
             }
             

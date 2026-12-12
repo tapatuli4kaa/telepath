@@ -114,7 +114,8 @@ public func messageTimestampStatusAuthorTitle(context: AccountContext, message: 
             }
         }
     }
-    return authorTitle
+    // Telepath: "fix invisible name" - a plain-text name is sanitized too.
+    return authorTitle.map(telepathSanitizedSignature)
 }
 
 public func stringForMessageTimestampStatus(

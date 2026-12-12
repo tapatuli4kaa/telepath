@@ -1,0 +1,9 @@
+    # telepath badges: one signed answer per lookup, nothing to list.
+    location /telepath-badges/ {
+        access_log off;
+        limit_req zone=telepath_badges burst=20 nodelay;
+        limit_req_status 429;
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:4590/;
+        proxy_set_header Host $host;
+    }

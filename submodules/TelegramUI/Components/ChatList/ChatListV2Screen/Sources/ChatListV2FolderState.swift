@@ -17,7 +17,9 @@ struct ChatListV2FolderState {
 
     /// The last page a swipe reaches: past the limit (All Chats counts as one more) the premium screen opens instead.
     var maxIndex: Int {
-        let limit = self.limit.map { Int($0) + 1 } ?? self.order.count
+        // Telepath: All Chats counts only when shown (`TelepathFlags.hideAllChats`).
+        let allChatsCount = self.order.contains(.all) ? 1 : 0
+        let limit = self.limit.map { Int($0) + allChatsCount } ?? self.order.count
         return min(limit, self.order.count) - 1
     }
 

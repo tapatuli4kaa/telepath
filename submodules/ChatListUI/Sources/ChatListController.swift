@@ -246,7 +246,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     private weak var listViewsNode: ChatListNode?
     var hasTabs: Bool {
         if let tabContainerData = self.tabContainerData {
-            let isEmpty = tabContainerData.0.count <= 1 || tabContainerData.1
+            // Telepath: with All Chats hidden (`TelepathFlags.hideAllChats`) a single folder is a tab.
+            let containsAllChats = tabContainerData.0.contains(where: { $0.id == .all })
+            let isEmpty = (tabContainerData.0.count <= 1 && containsAllChats) || tabContainerData.0.isEmpty || tabContainerData.1
             return !isEmpty
         } else {
             return false
@@ -627,6 +629,32 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                 
                 if let navigationBarView = strongSelf.chatListDisplayNode.navigationBarView.view as? ChatListNavigationBar.View, let headerPanelsView = navigationBarView.headerPanels as? HeaderPanelContainerComponent.View, let tabsView = headerPanelsView.tabs as? HorizontalTabsComponent.View {
                     tabsView.updateTabSwitchFraction(fraction: fraction, isDragging: strongSelf.chatListDisplayNode.mainContainerNode.isSwitchingCurrentItemFilterByDragging, transition: ComponentTransition(transition))
+                }
+                // Telepath: the tabs over the tab bar (`TelepathFlags.foldersAtBottom`).
+                if let bottomPanelsView = strongSelf.chatListDisplayNode.folderTabsView.view as? HeaderPanelContainerComponent.View, let tabsView = bottomPanelsView.tabs as? HorizontalTabsComponent.View {
+                    tabsView.updateTabSwitchFraction(fraction: fraction, isDragging: strongSelf.chatListDisplayNode.mainContainerNode.isSwitchingCurrentItemFilterByDragging, transition: ComponentTransition(transition))
+                }
+                if fraction.isZero {
+                    // Telepath: remembered for `TelepathFlags.openLastFolder` (nil: All Chats).
+                    let lastFolderId: Int32?
+                    switch filter {
+                    case let .filter(id):
+                        lastFolderId = id
+                    case .all:
+                        lastFolderId = nil
+                    }
+                    TelepathFlags.setLastFolderId(lastFolderId, accountPeerId: strongSelf.context.account.peerId.toInt64())
+                    // Telepath: All Chats opened while hidden (`TelepathFlags.hideAllChats`) goes once another folder
+                    // is current.
+                    if filter != .all && strongSelf.telepathShowsHiddenAllChats {
+                        strongSelf.telepathShowsHiddenAllChats = false
+                        Queue.mainQueue().async { [weak self] in
+                            guard let self, !self.telepathShowsHiddenAllChats else {
+                                return
+                            }
+                            self.reloadFilters()
+                        }
+                    }
                 }
             }
             self.reloadFilters()
@@ -3566,7 +3594,14 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         let _ = defaultFilterIds
         
         var reorderedFilterIdsValue: [Int32]?
-        if let navigationBarView = self.chatListDisplayNode.navigationBarView.view as? ChatListNavigationBar.View, let headerPanelsView = navigationBarView.headerPanels as? HeaderPanelContainerComponent.View, let tabsView = headerPanelsView.tabs as? HorizontalTabsComponent.View, let reorderedItemIds = tabsView.reorderedItemIds {
+        // Telepath: the tabs may be over the tab bar instead (`TelepathFlags.foldersAtBottom`).
+        var reorderTabsView: HorizontalTabsComponent.View?
+        if let navigationBarView = self.chatListDisplayNode.navigationBarView.view as? ChatListNavigationBar.View, let headerPanelsView = navigationBarView.headerPanels as? HeaderPanelContainerComponent.View, let tabsView = headerPanelsView.tabs as? HorizontalTabsComponent.View {
+            reorderTabsView = tabsView
+        } else if let bottomPanelsView = self.chatListDisplayNode.folderTabsView.view as? HeaderPanelContainerComponent.View, let tabsView = bottomPanelsView.tabs as? HorizontalTabsComponent.View {
+            reorderTabsView = tabsView
+        }
+        if let tabsView = reorderTabsView, let reorderedItemIds = tabsView.reorderedItemIds {
             reorderedFilterIdsValue = reorderedItemIds.compactMap { item -> Int32? in
                 guard let value = item.base as? Int32 else {
                     return nil
@@ -3942,15 +3977,26 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     }
     
     private var initializedFilters = false
+    // Telepath: All Chats, hidden (`TelepathFlags.hideAllChats`), was opened from a menu; it stays until another
+    // folder is current.
+    private var telepathShowsHiddenAllChats = false
     private func reloadFilters(firstUpdate: (() -> Void)? = nil) {
         let filterItems = chatListFilterItems(context: self.context)
         var notifiedFirstUpdate = false
+        // Telepath: the chat folder options, so that the tabs follow them live.
+        let folderFlags: Signal<TelepathFolderTabFlags, NoError> = (Signal<Void, NoError>.single(Void())
+        |> then(TelepathFlags.updated))
+        |> map { _ -> TelepathFolderTabFlags in
+            return TelepathFolderTabFlags()
+        }
+        |> distinctUntilChanged
         self.filterDisposable.set((combineLatest(queue: .mainQueue(),
+            folderFlags,
             filterItems,
             self.context.account.postbox.peerView(id: self.context.account.peerId),
             self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false))
         )
-        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, peerView, limits in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] folderFlags, countAndFilterItems, peerView, limits in
             guard let strongSelf = self else {
                 return
             }
@@ -3970,49 +4016,81 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                             filterItems.append(.all(unreadCount: 0))
                         }
                     case let .filter(id, title, _, _):
-                        filterItems.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: unreadCount, hasUnmuted: hasUnmutedUnread)))
+                        // Telepath: no counters with `TelepathFlags.folderBadge` off.
+                        let badgeCount = folderFlags.folderBadge ? unreadCount : 0
+                        filterItems.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: badgeCount, hasUnmuted: hasUnmutedUnread)))
                 }
             }
             
+            // Telepath: All Chats shows again with `TelepathFlags.hideAllChats` off.
+            if !folderFlags.hideAllChats {
+                strongSelf.telepathShowsHiddenAllChats = false
+            }
             var resolvedItems = filterItems
             if case .chatList(.root) = strongSelf.location {
+                // Telepath: `TelepathFlags.hideAllChats` drops the All Chats tab.
+                if folderFlags.hideAllChats {
+                    resolvedItems.removeAll(where: { $0.id == .all })
+                }
             } else {
                 resolvedItems = []
             }
             
             let firstItem = countAndFilterItems.1.first?.0 ?? .allChats
-            let firstItemEntryId: ChatListFilterTabEntryId
+            var firstItemEntryId: ChatListFilterTabEntryId
             switch firstItem {
                 case .allChats:
                     firstItemEntryId = .all
                 case let .filter(id, _, _, _):
                     firstItemEntryId = .filter(id)
             }
+            // Telepath: the first tab when All Chats is hidden; at launch with `TelepathFlags.openLastFolder`, the
+            // folder last shown.
+            if let firstResolvedItem = resolvedItems.first, !resolvedItems.contains(where: { $0.id == firstItemEntryId }) {
+                firstItemEntryId = firstResolvedItem.id
+            }
+            if !strongSelf.initializedFilters && folderFlags.openLastFolder {
+                let lastEntryId: ChatListFilterTabEntryId
+                if let lastFolderId = TelepathFlags.lastFolderId(accountPeerId: strongSelf.context.account.peerId.toInt64()) {
+                    lastEntryId = .filter(lastFolderId)
+                } else {
+                    lastEntryId = .all
+                }
+                if resolvedItems.contains(where: { $0.id == lastEntryId }) {
+                    firstItemEntryId = lastEntryId
+                }
+            }
             
             var selectedEntryId = !strongSelf.initializedFilters ? firstItemEntryId : strongSelf.chatListDisplayNode.mainContainerNode.currentItemFilter
             var resetCurrentEntry = false
-            if !resolvedItems.contains(where: { $0.id == selectedEntryId }) {
+            if !resolvedItems.contains(where: { $0.id == selectedEntryId }) && !(strongSelf.telepathShowsHiddenAllChats && selectedEntryId == .all) {
                 resetCurrentEntry = true
                 if let tabContainerData = strongSelf.tabContainerData {
                     var found = false
                     if let index = tabContainerData.0.firstIndex(where: { $0.id == selectedEntryId }) {
-                        for i in (0 ..< index - 1).reversed() {
-                            if resolvedItems.contains(where: { $0.id == tabContainerData.0[i].id }) {
-                                selectedEntryId = tabContainerData.0[i].id
-                                found = true
-                                break
+                        // Telepath: from the tab just before; the range trapped when the gone tab was the first
+                        // (All Chats, hidden).
+                        if index > 0 {
+                            for i in stride(from: index - 1, through: 0, by: -1) {
+                                if resolvedItems.contains(where: { $0.id == tabContainerData.0[i].id }) {
+                                    selectedEntryId = tabContainerData.0[i].id
+                                    found = true
+                                    break
+                                }
                             }
                         }
                     }
                     if !found {
-                        selectedEntryId = .all
+                        // Telepath: the first tab, All Chats being possibly hidden.
+                        selectedEntryId = resolvedItems.first?.id ?? .all
                     }
                 } else {
-                    selectedEntryId = .all
+                    selectedEntryId = resolvedItems.first?.id ?? .all
                 }
             }
             let filtersLimit = isPremium == false ? limits.maxFoldersCount : nil
-            strongSelf.tabContainerData = (resolvedItems, false, filtersLimit)
+            // Telepath: `.1` is `TelepathFlags.foldersAtBottom` (the tabs go over the tab bar).
+            strongSelf.tabContainerData = (resolvedItems, folderFlags.foldersAtBottom, filtersLimit)
             var availableFilters: [ChatListContainerNodeFilter] = []
             var hasAllChats = false
             for item in items {
@@ -4031,7 +4109,14 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             if !hasAllChats {
                 availableFilters.insert(.all, at: 0)
             }
-            strongSelf.chatListDisplayNode.mainContainerNode.updateAvailableFilters(availableFilters, limit: filtersLimit)
+            // Telepath: no All Chats page with `TelepathFlags.hideAllChats`, unless opened from a menu, or the only one.
+            if case .chatList(.root) = strongSelf.location, folderFlags.hideAllChats && !strongSelf.telepathShowsHiddenAllChats {
+                availableFilters.removeAll(where: { $0 == .all })
+            }
+            if availableFilters.isEmpty {
+                availableFilters.append(.all)
+            }
+            strongSelf.chatListDisplayNode.mainContainerNode.updateAvailableFilters(availableFilters, limit: filtersLimit, selectedFilter: selectedEntryId)
             
             if isPremium == nil && items.isEmpty {
                 strongSelf.mainReady.set(strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.ready)
@@ -4118,6 +4203,15 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                     updatedFilter = foundValue
                 } else {
                     updatedFilter = nil
+                }
+            }
+            // Telepath: All Chats asked for while hidden (`TelepathFlags.hideAllChats`) gets its page back, its tab
+            // still hidden, until another folder is current.
+            if id == .all {
+                let container = strongSelf.chatListDisplayNode.mainContainerNode
+                if !container.availableFilters.contains(.all) {
+                    strongSelf.telepathShowsHiddenAllChats = true
+                    container.updateAvailableFilters([.all] + container.availableFilters, limit: strongSelf.tabContainerData?.2, selectedFilter: .all)
                 }
             }
             if strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter?.id == updatedFilter?.id {
@@ -8177,4 +8271,24 @@ public func chatListSideListTitleView(in view: UIView) -> ChatTitleComponent.Vie
         }
     }
     return nil
+}
+
+// Telepath: the chat folder options the folder tabs read (`TelepathFlags`), so that other options leave the tabs
+// alone.
+private struct TelepathFolderTabFlags: Equatable {
+    let folderBadge: Bool
+    let hideAllChats: Bool
+    let openLastFolder: Bool
+    let foldersAtBottom: Bool
+    let smallerFolderSpacing: Bool
+    let allChatsTitle: TelepathFlags.AllChatsTitle
+
+    init() {
+        self.folderBadge = TelepathFlags.folderBadge
+        self.hideAllChats = TelepathFlags.hideAllChats
+        self.openLastFolder = TelepathFlags.openLastFolder
+        self.foldersAtBottom = TelepathFlags.foldersAtBottom
+        self.smallerFolderSpacing = TelepathFlags.smallerFolderSpacing
+        self.allChatsTitle = TelepathFlags.allChatsTitle
+    }
 }

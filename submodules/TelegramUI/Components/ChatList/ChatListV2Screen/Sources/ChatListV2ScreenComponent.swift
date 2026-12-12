@@ -17,6 +17,9 @@ import MotionBake
 import ChatListHeaderComponent
 import ListViewItemCoreListHost
 import GlassControls
+// Telepath: the folder tabs over the tab bar (`TelepathFlags.foldersAtBottom`).
+import HeaderPanelContainerComponent
+import HorizontalTabsComponent
 #if DEBUG
 import notify
 #endif
@@ -227,6 +230,19 @@ final class ChatListV2ScreenComponent: Component {
         var toolbarData: Toolbar?
         private var toolbar: ComponentView<Empty>?
         private let pendingSwitchDisposable = MetaDisposable()
+        // Telepath: the folder tabs over the tab bar (`TelepathFlags.foldersAtBottom`).
+        private var bottomFolderTabs: ComponentView<Empty>?
+
+        // Telepath: the folder tabs, in the header or over the tab bar (`TelepathFlags.foldersAtBottom`).
+        var folderTabsView: HorizontalTabsComponent.View? {
+            if let tabsView = self.headerHost?.tabsView {
+                return tabsView
+            }
+            if let panelsView = self.bottomFolderTabs?.view as? HeaderPanelContainerComponent.View {
+                return panelsView.tabs as? HorizontalTabsComponent.View
+            }
+            return nil
+        }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -539,7 +555,53 @@ final class ChatListV2ScreenComponent: Component {
                 }
             }
 
-            let insets = UIEdgeInsets(top: headerHeight, left: environment.safeInsets.left, bottom: environment.safeInsets.bottom, right: environment.safeInsets.right)
+            // Telepath: `TelepathFlags.foldersAtBottom`: the folder tabs float over the tab bar, out of search, and the
+            // lists end above them.
+            var folderTabsBottomInset: CGFloat = 0.0
+            let bottomFolderTabsComponent: AnyComponent<Empty>? = (TelepathFlags.foldersAtBottom && self.activeSearch == nil) ? (environment.controller() as? ChatListV2Screen)?.folderTabs(isTablet: environment.deviceMetrics.type == .tablet) : nil
+            if let bottomFolderTabsComponent {
+                let folderTabsHost: ComponentView<Empty>
+                var folderTabsTransition = transition
+                if let current = self.bottomFolderTabs {
+                    folderTabsHost = current
+                } else {
+                    folderTabsHost = ComponentView()
+                    self.bottomFolderTabs = folderTabsHost
+                    folderTabsTransition = .immediate
+                }
+                let folderTabsSize = folderTabsHost.update(
+                    transition: folderTabsTransition,
+                    component: AnyComponent(HeaderPanelContainerComponent(
+                        theme: environment.theme,
+                        tabs: bottomFolderTabsComponent,
+                        panels: []
+                    )),
+                    environment: {},
+                    containerSize: availableSize
+                )
+                var panelsBottomInset: CGFloat = environment.safeInsets.bottom
+                if let layout = (environment.controller() as? ChatListV2Screen)?.currentContainerLayout {
+                    panelsBottomInset = layout.insets(options: []).bottom
+                }
+                if let folderTabsView = folderTabsHost.view, folderTabsSize.height > 0.0 {
+                    if folderTabsView.superview == nil {
+                        self.addSubview(folderTabsView)
+                        folderTabsView.alpha = 0.0
+                    }
+                    folderTabsTransition.setFrame(view: folderTabsView, frame: CGRect(origin: CGPoint(x: 0.0, y: availableSize.height - panelsBottomInset - folderTabsSize.height - 16.0), size: folderTabsSize))
+                    transition.setAlpha(view: folderTabsView, alpha: 1.0)
+                    folderTabsBottomInset = folderTabsSize.height + 24.0
+                }
+            } else if let folderTabsHost = self.bottomFolderTabs {
+                self.bottomFolderTabs = nil
+                if let folderTabsView = folderTabsHost.view {
+                    transition.setAlpha(view: folderTabsView, alpha: 0.0, completion: { [weak folderTabsView] _ in
+                        folderTabsView?.removeFromSuperview()
+                    })
+                }
+            }
+
+            let insets = UIEdgeInsets(top: headerHeight, left: environment.safeInsets.left, bottom: environment.safeInsets.bottom + folderTabsBottomInset, right: environment.safeInsets.right)
             self.layoutState = (availableSize, insets)
             self.pagesContainer.frame = CGRect(origin: CGPoint(), size: availableSize)
             // Folder reorder dims the pages and takes their touches (`ChatListContainerNode.update`).
@@ -818,7 +880,8 @@ final class ChatListV2ScreenComponent: Component {
                 })
             }
             self.requestUpdate(transition: transition)
-            self.headerHost?.tabsView?.updateTabSwitchFraction(fraction: 0.0, isDragging: false, transition: transition)
+            // Telepath: the tabs in the header or over the tab bar (`folderTabsView`).
+            self.folderTabsView?.updateTabSwitchFraction(fraction: 0.0, isDragging: false, transition: transition)
             self.pinnedFractionMaybeChanged(transition: transition)
         }
 
@@ -1091,7 +1154,8 @@ final class ChatListV2ScreenComponent: Component {
                 self.pagerFraction = self.pagerFractionOffset
                 self.isPagerDragging = true
                 self.layoutPages(size: size, insets: insets, transition: .immediate)
-                self.headerHost?.tabsView?.updateTabSwitchFraction(fraction: self.pagerFraction, isDragging: true, transition: .immediate)
+                // Telepath: the tabs in the header or over the tab bar (`folderTabsView`).
+                self.folderTabsView?.updateTabSwitchFraction(fraction: self.pagerFraction, isDragging: true, transition: .immediate)
             case .changed:
                 #if DEBUG
                 let changedStart = CACurrentMediaTime()
@@ -1136,7 +1200,8 @@ final class ChatListV2ScreenComponent: Component {
                 // On every change: a neighbour's rows can load or move at any point of the swipe.
                 self.matchNeighbours()
                 self.movePages(size: size, transition: transition)
-                self.headerHost?.tabsView?.updateTabSwitchFraction(fraction: self.pagerFraction, isDragging: true, transition: transition)
+                // Telepath: the tabs in the header or over the tab bar (`folderTabsView`).
+                self.folderTabsView?.updateTabSwitchFraction(fraction: self.pagerFraction, isDragging: true, transition: transition)
                 self.pinnedFractionMaybeChanged(transition: transition)
             case .ended, .cancelled:
                 let translation = recognizer.translation(in: self).x
@@ -1153,7 +1218,8 @@ final class ChatListV2ScreenComponent: Component {
                     let cancelled = recognizer.state == .cancelled
                     screen.storyCameraPanGestureEnded(transitionFraction: cancelled ? 0.0 : translation / size.width, velocity: cancelled ? 0.0 : velocity)
                     if wasDragging {
-                        self.headerHost?.tabsView?.updateTabSwitchFraction(fraction: 0.0, isDragging: false, transition: .immediate)
+                        // Telepath: the tabs in the header or over the tab bar (`folderTabsView`).
+                        self.folderTabsView?.updateTabSwitchFraction(fraction: 0.0, isDragging: false, transition: .immediate)
                         self.pinnedFractionMaybeChanged(transition: .immediate)
                     }
                     return
@@ -1171,7 +1237,8 @@ final class ChatListV2ScreenComponent: Component {
                 self.pagerFractionOffset = 0.0
                 let transition = ComponentTransition(animation: .curve(duration: 0.45, curve: .spring))
                 self.requestUpdate(transition: transition)
-                self.headerHost?.tabsView?.updateTabSwitchFraction(fraction: 0.0, isDragging: false, transition: transition)
+                // Telepath: the tabs in the header or over the tab bar (`folderTabsView`).
+                self.folderTabsView?.updateTabSwitchFraction(fraction: 0.0, isDragging: false, transition: transition)
                 self.pinnedFractionMaybeChanged(transition: transition)
             default:
                 break

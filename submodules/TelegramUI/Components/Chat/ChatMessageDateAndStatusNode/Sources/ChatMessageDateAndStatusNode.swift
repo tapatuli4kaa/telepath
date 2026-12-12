@@ -1581,5 +1581,8 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
 }
 
 public func shouldDisplayInlineDateReactions(message: EngineMessage, isPremium: Bool, forceInline: Bool) -> Bool {
-    return false
+    // Telepath: "hide reactions" (from Patchgram) moves reactions out of the buttons under a message and into
+    // the status line beside the timestamp, where they render as small counters. Every bubble content node, the
+    // sticker and round-video nodes and the bubble-free layout all ask this function, so it is the one switch.
+    return TelepathFlags.hideReactions
 }

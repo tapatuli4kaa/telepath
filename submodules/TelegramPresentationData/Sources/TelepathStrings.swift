@@ -1,4 +1,5 @@
 import Foundation
+import TelegramCore
 
 /// Telepath's own interface text.
 ///
@@ -9,11 +10,19 @@ public struct TelepathStrings {
     public let isRussian: Bool
 
     public init(_ strings: PresentationStrings) {
-        self.isRussian = strings.baseLanguageCode.lowercased().hasPrefix("ru")
+        switch TelepathFlags.menuLanguage {
+        case .automatic:
+            self.isRussian = strings.baseLanguageCode.lowercased().hasPrefix("ru")
+        case .english:
+            self.isRussian = false
+        case .russian:
+            self.isRussian = true
+        }
     }
 
     private func text(_ en: String, _ ru: String) -> String {
-        return self.isRussian ? ru : en
+        let value = self.isRussian ? ru : en
+        return TelepathFlags.lowercaseInterface ? value.lowercased() : value
     }
 
     // MARK: - Client settings
@@ -33,6 +42,59 @@ public struct TelepathStrings {
     public func settingsVersion(_ version: String, _ build: String) -> String {
         return "telepath \(version) (\(build))"
     }
+
+    // MARK: - Settings sections
+
+    public var settingsFunctionsHeader: String { return self.text("FEATURES", "ФУНКЦИИ") }
+    public var settingsAboutHeader: String { return self.text("ABOUT", "О ПРИЛОЖЕНИИ") }
+    public var settingsAccounts: String { return self.text("Accounts", "Аккаунты") }
+    public var settingsMessages: String { return self.text("Messages", "Сообщения") }
+    public var settingsAppearance: String { return self.text("Appearance", "Оформление") }
+
+    // MARK: - Appearance
+
+    public var appearanceTabsHeader: String { return self.text("TABS", "ВКЛАДКИ") }
+    public var appearanceShowContactsTab: String { return self.text("Show Contacts Tab", "Показывать вкладку контактов") }
+    public var appearanceShowCallsTab: String { return self.text("Show Calls Tab", "Показывать вкладку звонков") }
+    public var appearanceShowNewsTab: String { return self.text("Show News Tab", "Показывать вкладку новостей") }
+    public var appearanceShowTabNames: String { return self.text("Show Tab Names", "Показывать названия вкладок") }
+    public var appearanceWideTabBar: String { return self.text("Wide Tab Bar", "Широкая панель вкладок") }
+    public var appearanceFoldersHeader: String { return self.text("CHAT FOLDERS", "ПАПКИ ЧАТОВ") }
+    public var appearanceFoldersAtBottom: String { return self.text("Folders at Bottom", "Папки снизу") }
+    public var appearanceHideAllChats: String { return self.text("Hide “All Chats”", "Скрыть «Все чаты»") }
+    public var appearanceSmallerSpacing: String { return self.text("Smaller Spacing", "Уменьшенные отступы") }
+    public var appearanceAllChatsTitle: String { return self.text("“All Chats” Title", "Название «Все чаты»") }
+    public var appearanceAllChatsTitleDefault: String { return self.text("Default", "По умолчанию") }
+    public var appearanceAllChatsTitleShort: String { return self.text("All", "Все") }
+    public var appearanceAllChatsTitleLong: String { return self.text("All Chats", "Все чаты") }
+    public var appearanceOpenLastFolder: String { return self.text("Open Last Folder", "Открывать последнюю папку") }
+    public var appearanceFolderBadge: String { return self.text("Notifications Badge", "Бейдж уведомлений") }
+    public var appearanceReactionsHeader: String { return self.text("REACTIONS", "РЕАКЦИИ") }
+    public var appearanceHideReactions: String { return self.text("Hide Reactions", "Скрыть реакции") }
+    public var appearanceDoubleTapReactions: String { return self.text("Double-Tap Reaction", "Реакция по двойному нажатию") }
+    public var appearanceTripleTapReactions: String { return self.text("Triple-Tap Reaction", "Реакция по тройному нажатию") }
+    public var appearanceTripleTapReaction: String { return self.text("Reaction for Triple Tap", "Реакция для тройного нажатия") }
+    public var appearanceGalleryHeader: String { return self.text("GALLERY", "ГАЛЕРЕЯ") }
+    public var appearanceGalleryCamera: String { return self.text("Camera in Gallery", "Камера в галерее") }
+    public var appearanceGalleryCameraPreview: String { return self.text("Camera Preview in Gallery", "Превью камеры в галерее") }
+    public var appearanceAdsHeader: String { return self.text("ADS", "РЕКЛАМА") }
+    public var appearanceDisableAds: String { return self.text("Disable Ads", "Отключить рекламу") }
+    public var appearanceDisableProxySponsor: String { return self.text("Disable Proxy Sponsor", "Отключить спонсора прокси") }
+    public var appearanceNamesHeader: String { return self.text("NAMES", "ИМЕНА") }
+    public var appearanceFixInvisibleName: String { return self.text("Fix Invisible Names", "Исправлять невидимое имя") }
+    public var appearanceOtherHeader: String { return self.text("OTHER", "ДРУГОЕ") }
+    public var appearanceChatSnowfall: String { return self.text("Snow in Chats", "Снег в чатах") }
+
+    // MARK: - Settings
+
+    public var settingsSettings: String { return self.text("Settings", "Настройки") }
+    public var settingsLanguageHeader: String { return self.text("LANGUAGE", "ЯЗЫК") }
+    public var settingsMenuLanguage: String { return self.text("Menu Language", "Язык меню") }
+    public var settingsMenuLanguageAutomatic: String { return self.text("As the App", "Как в приложении") }
+    public var settingsLowercaseInterface: String { return self.text("Lowercase Mode", "Режим строчных букв") }
+    public var settingsLowercaseInterfaceInfo: String { return self.text("All text of the interface in lowercase letters. Applies after the app restarts.", "Весь текст интерфейса строчными буквами. Применяется после перезапуска приложения.") }
+    public var settingsShowTouches: String { return self.text("Show Touches", "Показывать касания") }
+    public var settingsShowTouchesInfo: String { return self.text("Circles where you touch the screen, for screen recordings.", "Кружки там, где вы касаетесь экрана, — для записи экрана.") }
 
     // MARK: - Profiles, member lists, messages
 

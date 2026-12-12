@@ -89,6 +89,9 @@ protocol PeerInfoHeaderTextFieldNode: ASDisplayNode {
 let TitleNodeStateRegular = 0
 let TitleNodeStateExpanded = 1
 
+// Telepath: at most this many badges on each side of the name.
+private let telepathMaxBadgesPerSide = 3
+
 final class PeerInfoHeaderNode: ASDisplayNode {
     private var context: AccountContext
     private let isPremiumDisabled: Bool
@@ -148,7 +151,18 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     var statusIconSize: CGSize?
     let titleExpandedStatusIconView: ComponentHostView<Empty>
     var titleExpandedStatusIconSize: CGSize?
-    
+
+    // Telepath: the shown user's badges (TelepathBadgeStore), up to three on each side of the name, in both title
+    // states. `.left` ones go before the name, `.right` ones after the status and verification icons.
+    let titleTelepathLeftBadgeViews: [ComponentHostView<Empty>]
+    let titleExpandedTelepathLeftBadgeViews: [ComponentHostView<Empty>]
+    let titleTelepathRightBadgeViews: [ComponentHostView<Empty>]
+    let titleExpandedTelepathRightBadgeViews: [ComponentHostView<Empty>]
+    private var telepathLeftBadgeSizes: [(regular: CGSize, expanded: CGSize)] = []
+    private var telepathRightBadgeSizes: [(regular: CGSize, expanded: CGSize)] = []
+    private var telepathBadgesUserId: Int64?
+    private var telepathBadgesDisposable: Disposable?
+
     var subtitleRating: ComponentView<Empty>?
     
     let subtitleNodeContainer: ASDisplayNode
@@ -331,7 +345,21 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         self.titleExpandedStatusIconView = ComponentHostView<Empty>()
         self.titleNode.stateNode(forKey: TitleNodeStateExpanded)?.view.addSubview(self.titleExpandedStatusIconView)
-        
+
+        // Telepath: the badge views, each with its twin in the expanded title state.
+        self.titleTelepathLeftBadgeViews = (0 ..< telepathMaxBadgesPerSide).map { _ in ComponentHostView<Empty>() }
+        self.titleExpandedTelepathLeftBadgeViews = (0 ..< telepathMaxBadgesPerSide).map { _ in ComponentHostView<Empty>() }
+        self.titleTelepathRightBadgeViews = (0 ..< telepathMaxBadgesPerSide).map { _ in ComponentHostView<Empty>() }
+        self.titleExpandedTelepathRightBadgeViews = (0 ..< telepathMaxBadgesPerSide).map { _ in ComponentHostView<Empty>() }
+        for badgeView in self.titleTelepathLeftBadgeViews + self.titleTelepathRightBadgeViews {
+            badgeView.isHidden = true
+            self.titleNode.stateNode(forKey: TitleNodeStateRegular)?.view.addSubview(badgeView)
+        }
+        for badgeView in self.titleExpandedTelepathLeftBadgeViews + self.titleExpandedTelepathRightBadgeViews {
+            badgeView.isHidden = true
+            self.titleNode.stateNode(forKey: TitleNodeStateExpanded)?.view.addSubview(badgeView)
+        }
+
         self.subtitleNodeContainer = ASDisplayNode()
         self.subtitleNodeRawContainer = ASDisplayNode()
         self.subtitleNode = MultiScaleTextNode(stateKeys: [TitleNodeStateRegular, TitleNodeStateExpanded])
@@ -389,6 +417,15 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         requestUpdateLayoutImpl = { [weak self] in
             self?.requestUpdateLayout?(false)
         }
+        
+        // Telepath: lay the header out again when the shown user's badges arrive or change.
+        self.telepathBadgesDisposable = (TelepathBadgeStore.shared.updated
+        |> deliverOnMainQueue).startStrict(next: { [weak self] userId in
+            guard let self, self.telepathBadgesUserId == userId else {
+                return
+            }
+            self.requestUpdateLayout?(false)
+        })
         
         self.view.addSubview(self.backgroundBannerView)
         self.titleNodeContainer.addSubnode(self.titleNode)
@@ -463,6 +500,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     deinit {
         self.emojiStatusPackDisposable.dispose()
+        // Telepath
+        self.telepathBadgesDisposable?.dispose()
     }
     
     /// VoiceOver: the avatar, name and status (with the buttons, in `PeerInfoHeaderRegularContentNode`), then the gifts
@@ -732,7 +771,21 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 verifiedIcon = .emojiStatus(PeerEmojiStatus(content: .emoji(fileId: verificationIconFileId), expirationDate: nil))
             }
         }
-        
+
+        // Telepath: the shown user's badges. Users only (not bots, groups or channels), and never the account's own
+        // Saved Messages; nil from the store (not loaded yet) shows none, and `updated` brings a relayout later.
+        var telepathLeftBadges: [TelepathBadge] = []
+        var telepathRightBadges: [TelepathBadge] = []
+        self.telepathBadgesUserId = nil
+        if case let .user(user) = peer, user.botInfo == nil, !(user.id == self.context.account.peerId && !self.isSettings && !self.isMyProfile) {
+            let telepathUserId = user.id.id._internalGetInt64Value()
+            self.telepathBadgesUserId = telepathUserId
+            if let badges = TelepathBadgeStore.shared.badges(userId: telepathUserId) {
+                telepathLeftBadges = Array(badges.filter({ $0.placement == .left }).prefix(telepathMaxBadgesPerSide))
+                telepathRightBadges = Array(badges.filter({ $0.placement == .right }).prefix(telepathMaxBadgesPerSide))
+            }
+        }
+
         var isForum = false
         if case let .channel(channel) = peer, channel.isForumOrMonoForum {
             isForum = true
@@ -1233,7 +1286,59 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             self.verifiedIconSize = iconSize
             self.titleExpandedVerifiedIconSize = expandedIconSize
         }
-        
+
+        // Telepath: the badges, drawn as the emoji status is (same content, colours and size). A tap does nothing yet.
+        do {
+            func updateTelepathBadgeViews(regularViews: [ComponentHostView<Empty>], expandedViews: [ComponentHostView<Empty>], badges: [TelepathBadge]) -> [(regular: CGSize, expanded: CGSize)] {
+                var sizes: [(regular: CGSize, expanded: CGSize)] = []
+                for index in 0 ..< regularViews.count {
+                    let regularView = regularViews[index]
+                    let expandedView = expandedViews[index]
+                    if index >= badges.count {
+                        regularView.isHidden = true
+                        expandedView.isHidden = true
+                        continue
+                    }
+                    let fileId = badges[index].customEmojiFileId
+                    regularView.isHidden = false
+                    expandedView.isHidden = false
+                    let regularSize = regularView.update(
+                        transition: ComponentTransition(navigationTransition),
+                        component: AnyComponent(EmojiStatusComponent(
+                            context: self.context,
+                            animationCache: self.animationCache,
+                            animationRenderer: self.animationRenderer,
+                            content: .animation(content: .customEmoji(fileId: fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: presentationData.theme.list.mediaPlaceholderColor, themeColor: navigationContentsAccentColor, loopMode: .forever),
+                            isVisibleForAnimations: true,
+                            useSharedAnimation: true,
+                            action: nil
+                        )),
+                        environment: {},
+                        containerSize: CGSize(width: 26.0, height: 26.0)
+                    )
+                    let expandedSize = expandedView.update(
+                        transition: ComponentTransition(navigationTransition),
+                        component: AnyComponent(EmojiStatusComponent(
+                            context: self.context,
+                            animationCache: self.animationCache,
+                            animationRenderer: self.animationRenderer,
+                            content: .animation(content: .customEmoji(fileId: fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: navigationContentsAccentColor, themeColor: navigationContentsAccentColor, loopMode: .forever),
+                            isVisibleForAnimations: true,
+                            useSharedAnimation: true,
+                            action: nil
+                        )),
+                        environment: {},
+                        containerSize: CGSize(width: 26.0, height: 26.0)
+                    )
+                    sizes.append((regular: regularSize, expanded: expandedSize))
+                }
+                return sizes
+            }
+
+            self.telepathLeftBadgeSizes = updateTelepathBadgeViews(regularViews: self.titleTelepathLeftBadgeViews, expandedViews: self.titleExpandedTelepathLeftBadgeViews, badges: telepathLeftBadges)
+            self.telepathRightBadgeSizes = updateTelepathBadgeViews(regularViews: self.titleTelepathRightBadgeViews, expandedViews: self.titleExpandedTelepathRightBadgeViews, badges: telepathRightBadges)
+        }
+
         self.expansionGlassTint = navigationContentsCanBeExpanded ? nil : headerButtonBackgroundColor
         self.updateNavigationGlass?(navigationContentsCanBeExpanded ? .plain : .tinted(headerButtonBackgroundColor), navigationTransition)
         
@@ -1443,7 +1548,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         if self.navigationRowRightButtonCount > 1 {
             titleConstrainedSize.width -= 60.0
         }
-        
+        // Telepath: keep room for the badges beside the name, so a long name truncates instead of running under them.
+        let telepathBadgesWidth: CGFloat = (self.telepathLeftBadgeSizes + self.telepathRightBadgeSizes).reduce(CGFloat(0.0), { $0 + $1.regular.width + 4.0 })
+        titleConstrainedSize.width = max(0.0, titleConstrainedSize.width - telepathBadgesWidth)
+
         // VoiceOver reads the badge drawn beside the name, as a chat list row does (ChatListItem).
         var titleAccessibilityText = titleStringText
         switch credibilityIcon {
@@ -1778,7 +1886,43 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 nextExpandedIconX += 4.0 + titleExpandedVerifiedIconSize.width
             }
         }
-        
+
+        // Telepath: `.right` badges continue the row after the status and verification icons; `.left` badges go before
+        // the name (and before a custom verification icon drawn there), first badge leftmost. Collapsed, the title is
+        // centred with its icons, so each badge shifts it by half its width; expanded, it is left-aligned, so leading
+        // badges push it right by their full width.
+        for index in 0 ..< self.telepathRightBadgeSizes.count {
+            let (iconSize, expandedIconSize) = self.telepathRightBadgeSizes[index]
+            titleHorizontalOffset -= (iconSize.width + 4.0) / 2.0
+
+            transition.updateFrame(view: self.titleTelepathRightBadgeViews[index], frame: CGRect(origin: CGPoint(x: nextIconX + 4.0, y: floor((titleSize.height - iconSize.height) / 2.0)), size: iconSize))
+            transition.updateFrame(view: self.titleExpandedTelepathRightBadgeViews[index], frame: CGRect(origin: CGPoint(x: nextExpandedIconX + 4.0, y: floor((titleExpandedSize.height - expandedIconSize.height) / 2.0) + 1.0), size: expandedIconSize))
+
+            nextIconX += 4.0 + iconSize.width
+            nextExpandedIconX += 4.0 + expandedIconSize.width
+        }
+        var nextLeadingIconX: CGFloat = 0.0
+        var nextLeadingExpandedIconX: CGFloat = 0.0
+        if let verifiedIconSize = self.verifiedIconSize, let titleExpandedVerifiedIconSize = self.titleExpandedVerifiedIconSize, verifiedIconSize.width > 0.0 {
+            switch verifiedIcon {
+            case .verified:
+                break
+            default:
+                nextLeadingIconX = -verifiedIconSize.width - 4.0
+                nextLeadingExpandedIconX = -titleExpandedVerifiedIconSize.width - 4.0
+            }
+        }
+        for index in (0 ..< self.telepathLeftBadgeSizes.count).reversed() {
+            let (iconSize, expandedIconSize) = self.telepathLeftBadgeSizes[index]
+            nextLeadingIconX -= iconSize.width + 4.0
+            nextLeadingExpandedIconX -= expandedIconSize.width + 4.0
+            titleHorizontalOffset += (iconSize.width + 4.0) / 2.0
+            titleExpandedHorizontalOffset += expandedIconSize.width + 4.0
+
+            transition.updateFrame(view: self.titleTelepathLeftBadgeViews[index], frame: CGRect(origin: CGPoint(x: nextLeadingIconX, y: floor((titleSize.height - iconSize.height) / 2.0)), size: iconSize))
+            transition.updateFrame(view: self.titleExpandedTelepathLeftBadgeViews[index], frame: CGRect(origin: CGPoint(x: nextLeadingExpandedIconX, y: floor((titleExpandedSize.height - expandedIconSize.height) / 2.0) + 1.0), size: expandedIconSize))
+        }
+
         var titleFrame: CGRect
         var subtitleFrame: CGRect
         let usernameFrame: CGRect

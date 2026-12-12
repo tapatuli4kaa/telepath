@@ -239,6 +239,13 @@ extension ProfileSnapshot {
         self.hasHiddenCommunityPrefix = hasHiddenCommunityPrefix
         self.emojiStatusFileId = badges.emojiStatusFileId
         self.verificationIconFileId = badges.verificationIconFileId
+        // Telepath: the user's badges beside the name; none for a bot. The account's Saved Messages never gets here (the
+        // media-only page above). Asking the store starts a fetch when they are missing; the screen relayouts on
+        // `TelepathBadgeStore.updated`.
+        if user.botInfo == nil, let telepathBadges = TelepathBadgeStore.shared.badges(userId: user.id.id._internalGetInt64Value()) {
+            self.telepathLeftBadgeFileIds = Array(telepathBadges.filter({ $0.placement == .left }).map({ $0.customEmojiFileId }).prefix(3))
+            self.telepathRightBadgeFileIds = Array(telepathBadges.filter({ $0.placement == .right }).map({ $0.customEmojiFileId }).prefix(3))
+        }
         if let botInfo = user.botInfo {
             self.bot = ProfileBotSnapshot(data: data, botInfo: botInfo, cachedUserData: cachedUserData, context: context)
             self.moreMenu.bot = ProfileBotMenuFacts(

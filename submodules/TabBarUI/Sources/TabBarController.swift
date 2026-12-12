@@ -262,6 +262,25 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     public func updateIsTabBarEnabled(_ value: Bool, transition: ContainedViewLayoutTransition) {
         self.tabBarControllerNode.updateIsTabBarEnabled(value, transition: transition)
     }
+
+    // Telepath: Appearance ▸ Tabs ▸ Show Tab Names and Wide Tab Bar, set by `TelegramRootController` from
+    // `TelepathFlags` (this module does not import TelegramCore).
+    private var showTabNames: Bool = true
+    private var wideTabBar: Bool = false
+
+    public func updateTabBarSettings(showTabNames: Bool, wideTabBar: Bool) {
+        if self.showTabNames == showTabNames && self.wideTabBar == wideTabBar {
+            return
+        }
+        self.showTabNames = showTabNames
+        self.wideTabBar = wideTabBar
+        if self.isNodeLoaded {
+            self.tabBarControllerNode.updateTabBarSettings(showTabNames: showTabNames, wideTabBar: wideTabBar)
+            if let layout = self.validLayout {
+                self.containerLayoutUpdated(layout, transition: .animated(duration: 0.4, curve: .spring))
+            }
+        }
+    }
     
     public func updateIsTabBarHidden(_ value: Bool, transition: ContainedViewLayoutTransition) {
         self.tabBarControllerNode.tabBarHidden = value
@@ -397,7 +416,10 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         tabSwipeRecognizer.cancelsTouchesInView = true
         self.tabSwipeRecognizer = tabSwipeRecognizer
         self.displayNode.view.addGestureRecognizer(tabSwipeRecognizer)
-        
+
+        // Telepath: the tab settings given before the node was loaded.
+        self.tabBarControllerNode.updateTabBarSettings(showTabNames: self.showTabNames, wideTabBar: self.wideTabBar)
+
         self.updateSelectedIndex()
         self.displayNodeDidLoad()
     }

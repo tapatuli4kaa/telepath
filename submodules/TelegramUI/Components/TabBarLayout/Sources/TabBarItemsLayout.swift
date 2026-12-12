@@ -37,8 +37,10 @@ public struct TabBarItemsLayout: Equatable {
 /// those widths. Every other mode gives each item `tabBarItemLength` and the bar hugs its items, except
 /// that a horizontal compact bar hugging them within `tabBarCompactFillThreshold` of `availableLength`
 /// (or beyond it) takes `availableLength`, its items sharing it equally. The widths are unused outside
-/// horizontal regular, and `availableLength` on the vertical axis.
-public func tabBarItemsLayout(axis: TabBarAxis, isCompact: Bool, unboundItemWidths: [CGFloat], availableLength: CGFloat) -> TabBarItemsLayout {
+/// horizontal regular, and `availableLength` on the vertical axis. `fillAvailableLength` stretches a horizontal
+/// compact bar to `availableLength` regardless.
+// Telepath: `fillAvailableLength` is Appearance ▸ Tabs ▸ Wide Tab Bar.
+public func tabBarItemsLayout(axis: TabBarAxis, isCompact: Bool, unboundItemWidths: [CGFloat], availableLength: CGFloat, fillAvailableLength: Bool = false) -> TabBarItemsLayout {
     let count = unboundItemWidths.count
     let thickness = isCompact ? tabBarCompactItemThickness : tabBarItemLength
 
@@ -52,7 +54,7 @@ public func tabBarItemsLayout(axis: TabBarAxis, isCompact: Bool, unboundItemWidt
             let weight = availableItemsLength / unboundItemWidths.reduce(0.0, +)
             lengths = unboundItemWidths.map { floorToScreenPixels($0 * weight) }
         }
-    } else if axis == .horizontal && isCompact && count != 0 && availableLength - (CGFloat(count) * tabBarItemLength + tabBarInnerInset * 2.0) < tabBarCompactFillThreshold {
+    } else if axis == .horizontal && isCompact && count != 0 && (fillAvailableLength || availableLength - (CGFloat(count) * tabBarItemLength + tabBarInnerInset * 2.0) < tabBarCompactFillThreshold) {
         let equalLength = floorToScreenPixels((availableLength - tabBarInnerInset * 2.0) / CGFloat(count))
         lengths = Array(repeating: equalLength, count: count)
     } else {

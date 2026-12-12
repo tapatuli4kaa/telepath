@@ -249,9 +249,21 @@ static _FormattedString * _Nonnull getFormatted{num_arguments}(_PresentationStri
 }}
 '''.format(num_arguments=num_arguments, arguments_string=arguments_string, arguments_array=arguments_array)
 
+        # Telepath: the header declares and getSingle() applies "Lowercase interface" (_TelepathSetLowercaseStrings).
         write_string(header_file, '''// Automatically-generated file, do not edit
 
 #import <Foundation/Foundation.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// Telepath "Lowercase interface": every interface string comes out in lowercase.
+void _TelepathSetLowercaseStrings(bool value) __attribute__((__swift_name__("setTelepathLowercaseStrings(_:)")));
+
+#ifdef __cplusplus
+}
+#endif
 
 @interface _FormattedStringRange : NSObject
 
@@ -445,6 +457,22 @@ static NSString * _Nonnull getPluralizationSuffix(uint32_t lc, int32_t value) {
     }
 }
 
+// Telepath "Lowercase interface", taken from Patchgram (GPL-2.0). Every interface string (single, formatted
+// and pluralized alike) is read through getSingle, so this is the one place that can answer for the whole
+// interface. Message text never passes here: it is not a localized string. Only the format string is
+// lowercased: a name or a title substituted into it later keeps its own capitals.
+static bool _telepathLowercaseStrings = false;
+void _TelepathSetLowercaseStrings(bool value) {
+    _telepathLowercaseStrings = value;
+}
+
+static NSString * _Nonnull _telepathApplyLowercase(NSString * _Nonnull string) {
+    if (!_telepathLowercaseStrings || string.length == 0) {
+        return string;
+    }
+    return [string lowercaseString];
+}
+
 static NSString * _Nonnull getSingle(_PresentationStrings * _Nullable strings, NSString * _Nonnull key,
     bool * _Nullable isFound) {
     NSString *result = nil;
@@ -484,7 +512,7 @@ static NSString * _Nonnull getSingle(_PresentationStrings * _Nullable strings, N
             *isFound = true;
         }
     }
-    return result;
+    return _telepathApplyLowercase(result);
 }
 
 static NSString * _Nonnull getSingleIndirect(_PresentationStrings * _Nonnull strings, uint32_t keyId) {

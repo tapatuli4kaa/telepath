@@ -160,11 +160,21 @@ final class FeedSponsoredMessagesContextImpl {
         guard !self.hold.isHeld, self.isCacheLoaded, !self.hasPublished, let cache = self.cache, self.now() - cache.timestamp < FeedSponsoredMessagesContextImpl.cacheLifetime else {
             return
         }
+        if TelepathFlags.disableAds {
+            // Telepath: "disable ads" - a cached answer is not shown either.
+            self.apply(firstAfterPosts: nil, postsBetween: nil, entries: [])
+            return
+        }
         self.apply(firstAfterPosts: cache.firstAfterPosts, postsBetween: cache.postsBetween, entries: cache.entries)
     }
 
     private func startRequest() {
         guard !self.isRequesting else {
+            return
+        }
+        if TelepathFlags.disableAds {
+            // Telepath: "disable ads" - the feed's ads are not asked for.
+            self.apply(firstAfterPosts: nil, postsBetween: nil, entries: [])
             return
         }
         self.isRequesting = true
@@ -191,7 +201,8 @@ final class FeedSponsoredMessagesContextImpl {
         self.generation += 1
         self.firstAfterPosts = firstAfterPosts
         self.postsBetween = postsBetween
-        self.entries = entries.filter { !self.removedIds.contains($0.opaqueId) }
+        // Telepath: "disable ads" - nothing is published while ads are off.
+        self.entries = TelepathFlags.disableAds ? [] : entries.filter { !self.removedIds.contains($0.opaqueId) }
         self.pushState()
     }
 

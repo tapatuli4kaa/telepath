@@ -67,6 +67,9 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
     var isPremium = false
     /// Folder reorder (reference 10.4).
     var isReorderingFolders = false
+    // Telepath: All Chats, hidden (`TelepathFlags.hideAllChats`), was opened (a menu, a shortcut); its page stays until
+    // another folder is current.
+    var telepathShowsHiddenAllChats = false
     /// Chats were selected in edit mode: the tabs leave their editing look (CLC: `didBeginSelectingChatsWhileEditing`).
     var didBeginSelectingChatsWhileEditing = false
     /// "Show Unread" (reference 6.3).

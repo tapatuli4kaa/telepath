@@ -206,6 +206,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
         let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)
         tabBarController.navigationPresentation = .master
+        // Telepath: Appearance ▸ Tabs ▸ Show Tab Names and Wide Tab Bar.
+        tabBarController.updateTabBarSettings(showTabNames: TelepathFlags.showTabNames, wideTabBar: TelepathFlags.wideTabBar)
         // The server's killswitch for swipes between tabs: any value turns them off, from the next swipe on.
         tabBarController.swipesBetweenTabsDisabled = { [weak self] in
             guard let self else {
@@ -228,7 +230,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         contactsController.switchToChatsController = {  [weak self] in
             self?.openChatsController(activateSearch: false)
         }
-        if !showNewsTab {
+        // Telepath: Appearance ▸ Tabs ▸ Contacts decides the tab, instead of the News tab taking its place.
+        if TelepathFlags.showContactsTab {
             controllers.append(contactsController)
         }
         
@@ -286,8 +289,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             return
         }
         var controllers: [ViewController] = []
-        if !showNewsTab {
-            controllers.append(self.contactsController!)
+        // Telepath: Appearance ▸ Tabs ▸ Contacts.
+        if TelepathFlags.showContactsTab, let contactsController = self.contactsController {
+            controllers.append(contactsController)
         }
         if showCallsTab {
             controllers.append(self.callListController!)
@@ -305,7 +309,12 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         rootTabController.setControllers(controllers, selectedIndex: selectedIndex)
     }
-    
+
+    // Telepath: Appearance ▸ Tabs ▸ Show Tab Names and Wide Tab Bar, read again from `TelepathFlags`.
+    public func updateTabBarSettings() {
+        (self.rootTabController as? TabBarControllerImpl)?.updateTabBarSettings(showTabNames: TelepathFlags.showTabNames, wideTabBar: TelepathFlags.wideTabBar)
+    }
+
     public func openChatsController(activateSearch: Bool, filter: ChatListSearchFilter = .chats, query: String? = nil) {
         guard let rootTabController = self.rootTabController else {
             return

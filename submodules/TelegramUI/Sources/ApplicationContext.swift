@@ -155,6 +155,9 @@ final class AuthorizedApplicationContext {
     private var showCallsTabDisposable: Disposable?
     private var showNewsTab: Bool
     private var showNewsTabDisposable: Disposable?
+    // Telepath: Appearance ▸ Tabs ▸ Contacts, Show Tab Names and Wide Tab Bar, applied as they change.
+    private var showContactsTab: Bool = TelepathFlags.showContactsTab
+    private var telepathTabsDisposable: Disposable?
     private var enablePostboxTransactionsDiposable: Disposable?
     
     init(sharedApplicationContext: SharedApplicationContext, mainWindow: Window1, context: AccountContextImpl, accountManager: AccountManager<TelegramAccountManagerTypes>, showCallsTab: Bool, reinitializedNotificationSettings: @escaping () -> Void) {
@@ -171,7 +174,8 @@ final class AuthorizedApplicationContext {
         self.showCallsTab = showCallsTab
         // `context.isPremium` is the stored account peer's from the context's creation (`AccountInitialData.premium`), so
         // under `news_feed = premium` a Premium account's tab bar is built with News, not given it once the peer is read.
-        self.showNewsTab = isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
+        // Telepath: and only while Appearance ▸ Tabs ▸ News is on.
+        self.showNewsTab = isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium) && TelepathFlags.showNewsTab
         // Before the root controller: its chat list comes from the factory, which follows this decision.
         let _ = context.sharedContextImpl.latchChatListV2(appConfiguration: context.currentAppConfiguration.with { $0 }, accountId: context.account.id)
         // Before the root controller too: its Settings tab follows this decision.
@@ -834,9 +838,16 @@ final class AuthorizedApplicationContext {
             return peer?.isPremium ?? false
         }
         |> distinctUntilChanged
-        self.showNewsTabDisposable = (combineLatest(context.appConfiguration, isPremiumSignal)
-        |> map { appConfiguration, isPremium -> Bool in
-            return isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: isPremium)
+        // Telepath: Appearance ▸ Tabs ▸ News switches the tab off where Telegram offers it.
+        let showNewsTabFlagSignal: Signal<Bool, NoError> = Signal<Bool, NoError>.single(TelepathFlags.showNewsTab)
+        |> then(TelepathFlags.updated
+        |> map { _ -> Bool in
+            return TelepathFlags.showNewsTab
+        })
+        |> distinctUntilChanged
+        self.showNewsTabDisposable = (combineLatest(context.appConfiguration, isPremiumSignal, showNewsTabFlagSignal)
+        |> map { appConfiguration, isPremium, showNewsTabFlag -> Bool in
+            return isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: isPremium) && showNewsTabFlag
         }
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] value in
@@ -845,6 +856,20 @@ final class AuthorizedApplicationContext {
             }
             self.showNewsTab = value
             self.rootController.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: value)
+        })
+
+        // Telepath: the tab bar follows Appearance ▸ Tabs as it changes. The root controller reads the flags itself;
+        // this only says when (the tab bar ignores settings it already has).
+        self.telepathTabsDisposable = (TelepathFlags.updated
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.rootController.updateTabBarSettings()
+            if self.showContactsTab != TelepathFlags.showContactsTab {
+                self.showContactsTab = TelepathFlags.showContactsTab
+                self.rootController.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: self.showNewsTab)
+            }
         })
         
         self.rootController.setForceInCallStatusBar((self.context.sharedContext as! SharedAccountContextImpl).currentCallStatusBarNode)
@@ -859,6 +884,7 @@ final class AuthorizedApplicationContext {
     deinit {
         self.context.account.postbox.clearCaches()
         self.showNewsTabDisposable?.dispose()
+        self.telepathTabsDisposable?.dispose() // Telepath
         self.context.account.shouldKeepOnlinePresence.set(.single(false))
         self.context.account.shouldBeServiceTaskMaster.set(.single(.never))
         self.loggedOutDisposable.dispose()

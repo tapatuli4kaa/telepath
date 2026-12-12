@@ -274,6 +274,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     var restrictedNode: ChatRecentActionsEmptyNode?
     
     private(set) var validLayout: (ContainerViewLayout, CGFloat)?
+    // Telepath: "snow in chats" - a child of the wallpaper, so it stays above it and below the messages wherever the
+    // wallpaper is moved.
+    private var snowfallNode: TelepathChatSnowfallNode?
+    private var snowfallDisposable: Disposable?
     private var visibleAreaInset = UIEdgeInsets()
     private var loadingNodeInsets = UIEdgeInsets()
     private var currentListViewLayout: (size: CGSize, insets: UIEdgeInsets, scrollIndicatorInsets: UIEdgeInsets)?
@@ -1157,6 +1161,16 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         
         self.contentContainerNode.contentNode.addSubnode(self.messageTransitionNode)
         
+        // Telepath: "snow in chats", followed live.
+        self.snowfallDisposable = ((Signal<Void, NoError>.single(Void()) |> then(TelepathFlags.updated))
+        |> map { _ -> Bool in
+            return TelepathFlags.chatSnowfall
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).startStrict(next: { [weak self] enabled in
+            self?.updateSnowfall(enabled: enabled)
+        })
+        
         self.contentContainerNode.contentNode.addSubnode(self.floatingTopicsPanelContainer)
         
         if let navigationBar = self.navigationBar {
@@ -1335,6 +1349,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     }
     
     deinit {
+        self.snowfallDisposable?.dispose()
         self.companionSettingsDisposable?.dispose()
         self.interactiveEmojisDisposable?.dispose()
         self.openStickersDisposable?.dispose()
@@ -1531,6 +1546,28 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             return
         }
         self.wrappingNode.update(size: layout.size, cornerRadius: layout.deviceMetrics.screenCornerRadius, transition: .immediate)
+    }
+    
+    // Telepath: "snow in chats" - the snow is added to or taken off the wallpaper.
+    private func updateSnowfall(enabled: Bool) {
+        if enabled {
+            if self.snowfallNode == nil {
+                let snowfallNode = TelepathChatSnowfallNode()
+                self.snowfallNode = snowfallNode
+                self.backgroundNode.addSubnode(snowfallNode)
+                let size = self.backgroundNode.bounds.size
+                if !size.width.isZero {
+                    snowfallNode.frame = CGRect(origin: CGPoint(), size: size)
+                    snowfallNode.update(size: size, isDark: self.chatPresentationInterfaceState.theme.overallDarkAppearance)
+                }
+                snowfallNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.4)
+            }
+        } else if let snowfallNode = self.snowfallNode {
+            self.snowfallNode = nil
+            snowfallNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.3, removeOnCompletion: false, completion: { [weak snowfallNode] _ in
+                snowfallNode?.removeFromSupernode()
+            })
+        }
     }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition protoTransition: ContainedViewLayoutTransition, listViewTransaction: (ListViewUpdateSizeAndInsets, CGFloat, Bool, @escaping () -> Void) -> Void, updateExtraNavigationBarBackgroundHeight: (CGFloat, CGFloat, ContainedViewLayoutTransition) -> Void) {
@@ -2471,6 +2508,11 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         
         if self.ownsBackgroundNode {
             transition.updateFrame(node: self.backgroundNode, frame: wallpaperBounds)
+            // Telepath: "snow in chats" follows the wallpaper's size.
+            if let snowfallNode = self.snowfallNode {
+                snowfallNode.frame = CGRect(origin: CGPoint(), size: wallpaperBounds.size)
+                snowfallNode.update(size: wallpaperBounds.size, isDark: self.chatPresentationInterfaceState.theme.overallDarkAppearance)
+            }
 
             // Outside the chat screen (a profile pane, hashtag search, an overlay) the history covers only part of the
             // window, and a context menu lifts a message preview out of it: past a portal source the size of the

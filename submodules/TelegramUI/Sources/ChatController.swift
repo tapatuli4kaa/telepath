@@ -1985,7 +1985,17 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             
             self.openMessageReactionContextMenu(message: EngineMessage(message), sourceView: sourceView, gesture: gesture, value: value)
         }, updateMessageReaction: { [weak self] initialMessage, reaction, force, sourceView in
+            // Telepath: default reactions come from the double-tap shortcut; explicit choices from the reaction
+            // picker and reaction chips keep their usual behavior.
+            if case .default = reaction, !TelepathFlags.doubleTapReactions {
+                return
+            }
             guard let strongSelf = self else {
+                return
+            }
+            // Telepath: "hide reactions". Every route that sets a reaction ends up here (the double tap, the
+            // quick-reaction button, a reaction chip), and a hidden reaction must not be sent by a mistap.
+            guard !TelepathFlags.hideReactions else {
                 return
             }
             guard !strongSelf.presentAccountFrozenInfoIfNeeded() else {

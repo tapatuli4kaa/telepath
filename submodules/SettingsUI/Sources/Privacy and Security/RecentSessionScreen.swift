@@ -1108,7 +1108,7 @@ private final class RecentSessionSheetContent: CombinedComponent {
                         style: .glass,
                         header: AnyComponent(MultilineTextComponent(
                             text: .plain(NSAttributedString(
-                                string: environment.strings.AuthSessions_View_AcceptTitle.uppercased(),
+                                string: telepathLowercased(environment.strings.AuthSessions_View_AcceptTitle.uppercased()), // Telepath: "Lowercase interface"
                                 font: Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize),
                                 textColor: theme.list.freeTextColor
                             )),

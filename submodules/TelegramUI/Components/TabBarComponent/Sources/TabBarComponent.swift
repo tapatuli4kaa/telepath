@@ -501,6 +501,9 @@ public final class TabBarComponent: Component {
     /// A horizontal regular bar takes iOS 27's portrait tab bar layout (`tabBarSystemItemsLayout`); without it, its
     /// items share the available width (`tabBarItemsLayout`), as where iOS would switch to its wide bar.
     public let usesSystemLayout: Bool
+    // Telepath: Appearance ▸ Tabs ▸ Wide Tab Bar. Off, a horizontal bar with few items takes a narrower band and
+    // hugs its items; on, it fills the available width.
+    public let wideTabBar: Bool
 
     public init(
         theme: PresentationTheme,
@@ -513,7 +516,9 @@ public final class TabBarComponent: Component {
         outerInsets: UIEdgeInsets,
         axis: Axis,
         isCompact: Bool,
-        usesSystemLayout: Bool = true
+        usesSystemLayout: Bool = true,
+        showTabNames: Bool = true,
+        wideTabBar: Bool = false
     ) {
         self.theme = theme
         self.tintSelectedItem = tintSelectedItem
@@ -524,8 +529,10 @@ public final class TabBarComponent: Component {
         self.selectedId = selectedId
         self.outerInsets = outerInsets
         self.axis = axis
-        self.isCompact = isCompact
+        // Telepath: Appearance ▸ Tabs ▸ Show Tab Names; off, the bar is icons only, as a compact one.
+        self.isCompact = isCompact || !showTabNames
         self.usesSystemLayout = usesSystemLayout
+        self.wideTabBar = wideTabBar
     }
     
     public static func ==(lhs: TabBarComponent, rhs: TabBarComponent) -> Bool {
@@ -560,6 +567,10 @@ public final class TabBarComponent: Component {
             return false
         }
         if lhs.usesSystemLayout != rhs.usesSystemLayout {
+            return false
+        }
+        // Telepath: Wide Tab Bar.
+        if lhs.wideTabBar != rhs.wideTabBar {
             return false
         }
         return true
@@ -883,7 +894,23 @@ public final class TabBarComponent: Component {
         func update(component: TabBarComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {
             let innerInset: CGFloat = 4.0
             let isSystemLayout = component.axis == .horizontal && !component.isCompact && component.usesSystemLayout
-            let availableSize = CGSize(width: isSystemLayout ? availableSize.width : min(500.0, availableSize.width), height: availableSize.height)
+            var availableSize = CGSize(width: isSystemLayout ? availableSize.width : min(500.0, availableSize.width), height: availableSize.height)
+            // Telepath: unless Wide Tab Bar is on (or search is active), a horizontal bar with few items gets a
+            // narrower band.
+            if component.axis == .horizontal && !(component.wideTabBar || component.search?.isActive ?? false) {
+                let widthReducer: CGFloat
+                switch component.items.count {
+                case 1:
+                    widthReducer = 1.75
+                case 2:
+                    widthReducer = 1.5
+                case 3:
+                    widthReducer = 1.25
+                default:
+                    widthReducer = 1.0
+                }
+                availableSize.width /= widthReducer
+            }
 
             let previousComponent = self.component
             // A new axis or mode is applied without animation, so the capsule does not morph through
@@ -952,9 +979,12 @@ public final class TabBarComponent: Component {
             }
             let itemsLayout: TabBarItemsLayout
             if isSystemLayout {
-                itemsLayout = tabBarSystemItemsLayout(fittedItemWidths: titleWidths, availableLength: availableLength, hasAccessory: search != nil)
+                // Telepath: Wide Tab Bar. iOS 27's portrait bar hugs up to three items; laid out as with an
+                // accessory, it fills the available width instead.
+                itemsLayout = tabBarSystemItemsLayout(fittedItemWidths: titleWidths, availableLength: availableLength, hasAccessory: search != nil || component.wideTabBar)
             } else {
-                itemsLayout = tabBarItemsLayout(axis: component.axis, isCompact: component.isCompact, unboundItemWidths: titleWidths.map { $0 + 10.0 * 2.0 }, availableLength: availableLength)
+                // Telepath: Wide Tab Bar. A compact bar (also with tab names hidden) fills the width.
+                itemsLayout = tabBarItemsLayout(axis: component.axis, isCompact: component.isCompact, unboundItemWidths: titleWidths.map { $0 + 10.0 * 2.0 }, availableLength: availableLength, fillAvailableLength: component.wideTabBar)
             }
             let tabsSize = itemsLayout.size
 

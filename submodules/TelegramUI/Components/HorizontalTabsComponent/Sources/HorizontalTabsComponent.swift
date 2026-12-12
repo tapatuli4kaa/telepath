@@ -308,6 +308,8 @@ public final class HorizontalTabsComponent: Component {
     /// The titles' colour animates as a layer property through the update's transition (white text, tinted), with no
     /// cross-fade: for a theme update that must not cross-fade (Profile v2's look switch).
     public let tintsTitles: Bool
+    // Telepath: the padding on each side of a tab's title (16 by default; the chat folders' "smaller spacing" uses 8).
+    public let itemSideInset: CGFloat
 
     public init(
         context: AccountContext?,
@@ -317,6 +319,7 @@ public final class HorizontalTabsComponent: Component {
         isEditing: Bool,
         layout: Layout = .fill,
         liftWhileSwitching: Bool = true,
+        itemSideInset: CGFloat = 16.0,
         tintsTitles: Bool = false
     ) {
         self.context = context
@@ -326,6 +329,7 @@ public final class HorizontalTabsComponent: Component {
         self.isEditing = isEditing
         self.layout = layout
         self.liftWhileSwitching = liftWhileSwitching
+        self.itemSideInset = itemSideInset
         self.tintsTitles = tintsTitles
     }
     
@@ -349,6 +353,10 @@ public final class HorizontalTabsComponent: Component {
             return false
         }
         if lhs.tintsTitles != rhs.tintsTitles {
+            return false
+        }
+        // Telepath: the folder tabs' spacing option.
+        if lhs.itemSideInset != rhs.itemSideInset {
             return false
         }
         return true
@@ -924,6 +932,7 @@ public final class HorizontalTabsComponent: Component {
                         tab: tab,
                         isSelected: false,
                         editing: itemEditing,
+                        sideInset: component.itemSideInset,
                         tintsTitles: component.tintsTitles
                     )),
                     environment: {},
@@ -937,6 +946,7 @@ public final class HorizontalTabsComponent: Component {
                         tab: tab,
                         isSelected: true,
                         editing: itemEditing,
+                        sideInset: component.itemSideInset,
                         tintsTitles: component.tintsTitles
                     )),
                     environment: {},
@@ -1164,19 +1174,25 @@ private final class ItemComponent: Component {
     let tab: HorizontalTabsComponent.Tab
     let isSelected: Bool
     let editing: Editing?
+    // Telepath: `HorizontalTabsComponent.itemSideInset`.
+    let sideInset: CGFloat
     let tintsTitles: Bool
 
-    init(context: AccountContext?, theme: PresentationTheme, tab: HorizontalTabsComponent.Tab, isSelected: Bool, editing: Editing?, tintsTitles: Bool) {
+    init(context: AccountContext?, theme: PresentationTheme, tab: HorizontalTabsComponent.Tab, isSelected: Bool, editing: Editing?, sideInset: CGFloat, tintsTitles: Bool) {
         self.context = context
         self.theme = theme
         self.tab = tab
         self.isSelected = isSelected
         self.editing = editing
+        self.sideInset = sideInset
         self.tintsTitles = tintsTitles
     }
     
     static func ==(lhs: ItemComponent, rhs: ItemComponent) -> Bool {
         if lhs.theme !== rhs.theme {
+            return false
+        }
+        if lhs.sideInset != rhs.sideInset {
             return false
         }
         if lhs.tintsTitles != rhs.tintsTitles {
@@ -1323,7 +1339,8 @@ private final class ItemComponent: Component {
             self.containerView.isGestureEnabled = component.editing == nil
             self.tapRecognizer?.isEnabled = component.editing == nil
             
-            let sideInset: CGFloat = 16.0
+            // Telepath: was a fixed 16.
+            let sideInset = component.sideInset
             let badgeSpacing: CGFloat = 5.0
             
             var size = CGSize(width: sideInset, height: availableSize.height)

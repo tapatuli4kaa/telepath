@@ -254,7 +254,8 @@ final class ChatListFilterPresetListItemNode: ItemListRevealOptionsItemNode {
             
             let titleAttributedString = NSMutableAttributedString()
             if item.isAllChats {
-                titleAttributedString.append(NSAttributedString(string: item.presentationData.strings.ChatList_FolderAllChats, font: titleFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor))
+                // Telepath: the title the list gives (`TelepathFlags.allChatsTitle`), else the stock one.
+                titleAttributedString.append(NSAttributedString(string: item.title.text.isEmpty ? item.presentationData.strings.ChatList_FolderAllChats : item.title.text, font: titleFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor))
             } else {
                 titleAttributedString.append(item.title.attributedString(font: titleFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor))
             }

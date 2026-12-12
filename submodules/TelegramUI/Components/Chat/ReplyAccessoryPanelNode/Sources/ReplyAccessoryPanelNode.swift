@@ -133,7 +133,8 @@ public final class ReplyAccessoryPanelNode: AccessoryPanelNode {
                     if let author = forwardInfo.author {
                         authorName = EnginePeer(author).displayTitle(strings: strings, displayOrder: nameDisplayOrder)
                     } else if let authorSignature = forwardInfo.authorSignature {
-                        authorName = authorSignature
+                        // Telepath: "fix invisible name" - a plain-text name is sanitized too.
+                        authorName = telepathSanitizedSignature(authorSignature)
                     }
                 } else if let author = message?.effectiveAuthor {
                     authorName = EnginePeer(author).displayTitle(strings: strings, displayOrder: nameDisplayOrder)

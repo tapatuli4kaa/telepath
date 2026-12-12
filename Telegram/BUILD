@@ -360,6 +360,8 @@ swift_library(
     ],
     deps = [
         "//submodules/TelegramUI:TelegramUI",
+        # Telepath: Application.swift hands touches to TelepathTouchIndicators.
+        "//submodules/Display:Display",
         "//third-party/boringssl:crypto",
     ],
 )

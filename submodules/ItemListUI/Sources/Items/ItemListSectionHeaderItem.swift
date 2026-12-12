@@ -65,7 +65,8 @@ public class ItemListSectionHeaderItem: ListViewItem, ItemListItem {
     
     public init(presentationData: ItemListPresentationData, text: String, badge: String? = nil, badgeStyle: BadgeStyle? = nil, multiline: Bool = false, activityIndicator: ItemListSectionHeaderActivityIndicator = .none, accessoryText: ItemListSectionHeaderAccessoryText? = nil, actionText: String? = nil, action: (() -> Void)? = nil, sectionId: ItemListSectionId, tag: ItemListItemTag? = nil) {
         self.presentationData = presentationData
-        self.text = text
+        // Telepath: "Lowercase interface"; callers often uppercase section titles after looking them up.
+        self.text = telepathLowercased(text)
         self.badge = badge
         self.badgeStyle = badgeStyle
         self.multiline = multiline

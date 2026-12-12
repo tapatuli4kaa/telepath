@@ -301,6 +301,13 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
                 }
             }
         }
+        // Telepath: triple-tap reaction. A double tap waits for a third tap only where a triple tap would react.
+        recognizer.waitsForTripleTap = { [weak self] in
+            guard let self, let item = self.item else {
+                return false
+            }
+            return telepathTripleTapReaction(message: EngineMessage(item.message), accountPeerId: item.context.account.peerId) != nil
+        }
         self.view.addGestureRecognizer(recognizer)
         
         let replyRecognizer = ChatSwipeToReplyRecognizer(target: self, action: #selector(self.swipeToReplyGesture(_:)))
@@ -1626,7 +1633,10 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
                     case let .optionalAction(f):
                         f()
                     case let .openContextMenu(openContextMenu):
-                        if canAddMessageReactions(message: EngineMessage(item.message)) {
+                        // Telepath: a triple tap sets the triple-tap reaction; with reactions hidden a double tap sets none.
+                        if recognizer.lastRecognizedTripleTap, let reaction = telepathTripleTapReaction(message: EngineMessage(openContextMenu.tapMessage), accountPeerId: item.context.account.peerId) {
+                            item.controllerInteraction.updateMessageReaction(openContextMenu.tapMessage, .reaction(reaction), false, nil)
+                        } else if canAddMessageReactions(message: EngineMessage(item.message)) && !TelepathFlags.hideReactions {
                             item.controllerInteraction.updateMessageReaction(openContextMenu.tapMessage, .default, false, nil)
                         } else {
                             item.controllerInteraction.openMessageContextMenu(openContextMenu.tapMessage, openContextMenu.selectAll, self, openContextMenu.subFrame, nil, nil)

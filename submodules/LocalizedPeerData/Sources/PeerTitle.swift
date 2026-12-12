@@ -8,19 +8,29 @@ public extension EnginePeer {
     var compactDisplayTitle: String {
         switch self {
         case let .user(user):
-            if let firstName = user.firstName, !firstName.isEmpty {
+            // Telepath: "fix invisible name" - invisible characters are stripped from the name.
+            let rawFirstName = user.firstName ?? ""
+            let rawLastName = user.lastName ?? ""
+            let firstName = telepathSanitizedDisplayName(rawFirstName)
+            let lastName = telepathSanitizedDisplayName(rawLastName)
+            if !firstName.isEmpty {
                 return firstName
-            } else if let lastName = user.lastName, !lastName.isEmpty {
+            } else if !lastName.isEmpty {
                 return lastName
+            } else if !rawFirstName.isEmpty || !rawLastName.isEmpty {
+                // Telepath: the name was only invisible characters.
+                return telepathInvisibleNameFallback(username: user.addressName, phone: user.phone)
             } else if let _ = user.phone {
                 return "" //formatPhoneNumber("+\(phone)")
             } else {
                 return "Deleted Account"
             }
         case let .legacyGroup(group):
-            return group.title
+            // Telepath: "fix invisible name".
+            return telepathSanitizedTitleOrFallback(group.title, username: nil)
         case let .channel(channel):
-            return channel.title
+            // Telepath: "fix invisible name".
+            return telepathSanitizedTitleOrFallback(channel.title, username: channel.addressName)
         case let .community(community):
             return community.title
         case .secretChat:
@@ -34,8 +44,13 @@ public extension EnginePeer {
             if user.id.isReplies {
                 return strings.DialogList_Replies
             }
-            if let firstName = user.firstName, !firstName.isEmpty {
-                if let lastName = user.lastName, !lastName.isEmpty {
+            // Telepath: "fix invisible name" - invisible characters are stripped from the name.
+            let rawFirstName = user.firstName ?? ""
+            let rawLastName = user.lastName ?? ""
+            let firstName = telepathSanitizedDisplayName(rawFirstName)
+            let lastName = telepathSanitizedDisplayName(rawLastName)
+            if !firstName.isEmpty {
+                if !lastName.isEmpty {
                     switch displayOrder {
                     case .firstLast:
                         return "\(firstName) \(lastName)"
@@ -45,17 +60,22 @@ public extension EnginePeer {
                 } else {
                     return firstName
                 }
-            } else if let lastName = user.lastName, !lastName.isEmpty {
+            } else if !lastName.isEmpty {
                 return lastName
+            } else if !rawFirstName.isEmpty || !rawLastName.isEmpty {
+                // Telepath: the name was only invisible characters.
+                return telepathInvisibleNameFallback(username: user.addressName, phone: user.phone)
             } else if let _ = user.phone {
                 return "" //formatPhoneNumber("+\(phone)")
             } else {
                 return strings.User_DeletedAccount
             }
         case let .legacyGroup(group):
-            return group.title
+            // Telepath: "fix invisible name".
+            return telepathSanitizedTitleOrFallback(group.title, username: nil)
         case let .channel(channel):
-            return channel.title
+            // Telepath: "fix invisible name".
+            return telepathSanitizedTitleOrFallback(channel.title, username: channel.addressName)
         case let .community(community):
             return community.title
         case .secretChat:

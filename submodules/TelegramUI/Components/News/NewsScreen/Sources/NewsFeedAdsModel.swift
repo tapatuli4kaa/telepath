@@ -21,6 +21,9 @@ final class NewsFeedAdsModel {
     /// The ads the last pass placed, by row identity.
     private(set) var placedAds: [NewsAdIdentity: NewsFeedAd] = [:]
     private var stateDisposable: Disposable?
+    // Telepath: "disable ads" - watched so the feed's ads go at once and are asked for again when turned off.
+    private var disableAdsDisposable: Disposable?
+    private var lastDisableAds: Bool = TelepathFlags.disableAds
     /// A new answer (or the first): the rows need a pass.
     var updated: (() -> Void)?
 
@@ -41,10 +44,27 @@ final class NewsFeedAdsModel {
             }
             self.updated?()
         })
+        // Telepath: "disable ads" takes the feed's ads off at once and asks for them again when it is turned off.
+        self.disableAdsDisposable = (TelepathFlags.updated
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            let disableAds = TelepathFlags.disableAds
+            if disableAds == self.lastDisableAds {
+                return
+            }
+            self.lastDisableAds = disableAds
+            if !disableAds {
+                self.context.refresh()
+            }
+            self.updated?()
+        })
     }
 
     deinit {
         self.stateDisposable?.dispose()
+        self.disableAdsDisposable?.dispose()
     }
 
     func releaseRequests() {
@@ -84,6 +104,13 @@ final class NewsFeedAdsModel {
     /// The ad after each post for one pass of a list's rows (`posts`: the post rows' identities, in order).
     /// `debugFixture`: with `TG_NEWS_DEBUG_ADS=1` and no ad from the server, the fixture's ad, after the second post.
     func ads(posts: [AnyHashable], debugFixture: () -> NewsFeedAd?) -> [AnyHashable: NewsFeedAd] {
+        if TelepathFlags.disableAds {
+            // Telepath: "disable ads" - no ad is placed, so ads already on screen go with the next pass.
+            self.lastPlacements = []
+            self.lastPosts = posts
+            self.placedAds = [:]
+            return [:]
+        }
         var answer = self.answer.filter { ad in
             return ad.attribute.map { !self.removedAdIds.contains($0.opaqueId) } ?? false
         }

@@ -1471,7 +1471,7 @@ final class UserAppearanceScreenComponent: Component {
                         style: .glass,
                         header: AnyComponent(MultilineTextComponent(
                             text: .plain(NSAttributedString(
-                                string: environment.strings.NameColor_GiftTitle.uppercased(),
+                                string: telepathLowercased(environment.strings.NameColor_GiftTitle.uppercased()), // Telepath: "Lowercase interface"
                                 font: Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize),
                                 textColor: environment.theme.list.freeTextColor
                             )),
@@ -1749,7 +1749,7 @@ final class UserAppearanceScreenComponent: Component {
                         style: .glass,
                         header: AnyComponent(MultilineTextComponent(
                             text: .plain(NSAttributedString(
-                                string: environment.strings.NameColor_GiftTitle.uppercased(),
+                                string: telepathLowercased(environment.strings.NameColor_GiftTitle.uppercased()), // Telepath: "Lowercase interface"
                                 font: Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize),
                                 textColor: environment.theme.list.freeTextColor
                             )),

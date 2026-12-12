@@ -569,7 +569,9 @@ public final class PeerSelectionControllerImpl: ViewController, PeerSelectionCon
                             filterItems.append(.all(unreadCount: 0))
                         }
                     case let .filter(id, title, _, _):
-                        filterItems.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: unreadCount, hasUnmuted: hasUnmutedUnread)))
+                        // Telepath: no counters on the folder tabs with `TelepathFlags.folderBadge` off.
+                        let badgeCount = TelepathFlags.folderBadge ? unreadCount : 0
+                        filterItems.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: badgeCount, hasUnmuted: hasUnmutedUnread)))
                 }
             }
             
@@ -624,7 +626,8 @@ public final class PeerSelectionControllerImpl: ViewController, PeerSelectionCon
             if !hasAllChats {
                 availableFilters.insert(.all, at: 0)
             }
-            strongSelf.peerSelectionNode.mainContainerNode?.updateAvailableFilters(availableFilters, limit: filtersLimit)
+            // Telepath: `updateAvailableFilters` takes the tab to switch to when the current one is gone.
+            strongSelf.peerSelectionNode.mainContainerNode?.updateAvailableFilters(availableFilters, limit: filtersLimit, selectedFilter: selectedEntryId)
             
             if let mainContainerNode = strongSelf.peerSelectionNode.mainContainerNode {
                 if isPremium == nil && items.isEmpty {

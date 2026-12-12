@@ -647,6 +647,8 @@ final class ProfileScreenComponent: Component {
         /// The open tab's status (a count: "3 photos"), kept for slice 2's collapsed title: (current, next, transition).
         private(set) var paneStatus: (PeerInfoStatusData?, PeerInfoStatusData?, CGFloat?)?
         private var paneStatusDisposable: Disposable?
+        /// Telepath: lays the page out again when the shown user's badges (`TelepathBadgeStore`) arrive or change.
+        private var telepathBadgesDisposable: Disposable?
         private var storyListContext: PeerExpiringStoryListContext? {
             get {
                 return self.core.storyListContext
@@ -1131,6 +1133,14 @@ final class ProfileScreenComponent: Component {
             self.sectionStackView.onVerificationLink = { [weak self] url in
                 self?.controller?.actionRouter.perform(.openVerificationLink(url), source: .none)
             }
+            // Telepath: the snapshot reads the badges at each layout; a change for the shown user lays it out again.
+            self.telepathBadgesDisposable = (TelepathBadgeStore.shared.updated
+            |> deliverOnMainQueue).startStrict(next: { [weak self] userId in
+                guard let self, case let .user(user) = self.component?.data?.peer, user.id.id._internalGetInt64Value() == userId else {
+                    return
+                }
+                self.state?.updated(transition: .immediate)
+            })
         }
 
         required init?(coder: NSCoder) {
@@ -1139,6 +1149,8 @@ final class ProfileScreenComponent: Component {
 
         deinit {
             self.paneStatusDisposable?.dispose()
+            // Telepath
+            self.telepathBadgesDisposable?.dispose()
         }
 
         func update(component: ProfileScreenComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<EnvironmentType>, transition: ComponentTransition) -> CGSize {
