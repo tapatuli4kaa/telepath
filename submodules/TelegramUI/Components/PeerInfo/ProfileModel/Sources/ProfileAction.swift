@@ -100,6 +100,8 @@ public enum ProfileAction: Equatable {
     case copyUsername
     case showQrCode
     case copyBirthday
+    /// Telepath: the peer's ID.
+    case copyPeerId(String)
     case copyBio
     case translateBio
     case copyNote

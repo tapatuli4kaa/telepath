@@ -32,6 +32,27 @@ extension ChatListV2Screen {
                 self.present(c, in: .window(.root))
             }
         }
+        // Telepath: a bot row's Open button opens its main mini app, as on the classic chat list.
+        host.openWebApp = { [weak self] user in
+            guard let self else {
+                return
+            }
+            self.context.sharedContext.openWebApp(
+                context: self.context,
+                parentController: self,
+                updatedPresentationData: nil,
+                botPeer: .user(user),
+                chatPeer: nil,
+                threadId: nil,
+                buttonText: "",
+                url: "",
+                simple: true,
+                source: .generic,
+                skipTermsOfService: true,
+                payload: nil,
+                verifyAgeCompletion: nil
+            )
+        }
         host.openCommunity = { [weak self] communityId in
             guard let self else {
                 return

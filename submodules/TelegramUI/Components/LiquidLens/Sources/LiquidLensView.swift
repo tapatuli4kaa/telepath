@@ -4,18 +4,18 @@ import Display
 import ComponentFlow
 import GlassBackgroundComponent
 
-/// The lens's resting selection, as UIKit's `_UITabSelectionView` draws it on iOS 27 (its `updateBackground` when the
-/// platform metrics give no selection color, as the glass tab bar's do): the backdrop captured at a quarter of the
-/// resolution, in a backdrop group of its own, blurred by 2 with normalized edges, then through a color matrix.
+/// The lens's resting selection: the backdrop through a color matrix.
+///
+/// Telepath: as before Telegram 13.2 (the fix is Patchgram's). 13.2 copied iOS 27's `_UITabSelectionView` treatment (the
+/// backdrop at a quarter of the resolution in a group of its own, blurred, then a darkening matrix), which crushed the
+/// selection under the glass tab bar to flat black and lost its rounded ends.
 private final class RestingBackgroundView: UIVisualEffectView {
     var isDark: Bool?
 
-    /// `_ColorMatrix.YCC(black:white:saturation:hue:).colorMatrix` (DesignLibrary), as `currentColorMatrixValue`
-    /// builds it: light YCC(-0.2, 0.93, 1.2, 0), dark YCC(-0.07, 0.8, 1.2, 0), computed by calling DesignLibrary in
-    /// the iOS 27 simulator.
+    /// Dark lifts the backdrop so the selection reads lighter than the bar, as the system tab bar's does.
     static func colorMatrix(isDark: Bool) -> [Float32] {
         if isDark {
-            return [1.1298, -0.2361, -0.0237, 0.0, -0.07, -0.0701, 0.964, -0.0238, 0.0, -0.07, -0.0702, -0.236, 1.1762, 0.0, -0.07, 0.0, 0.0, 0.0, 1.0, 0.0]
+            return [1.082, -0.113, -0.011, 0.0, 0.135, -0.034, 1.003, -0.011, 0.0, 0.135, -0.034, -0.113, 1.105, 0.0, 0.135, 0.0, 0.0, 0.0, 1.0, 0.0]
         } else {
             return [1.1851, -0.0502, -0.005, 0.0, -0.2, -0.0149, 1.1499, -0.0051, 0.0, -0.2, -0.0149, -0.05, 1.1949, 0.0, -0.2, 0.0, 0.0, 0.0, 1.0, 0.0]
         }
@@ -48,14 +48,11 @@ private final class RestingBackgroundView: UIVisualEffectView {
             sublayer.backgroundColor = nil
             sublayer.isOpaque = false
 
-            if let blurFilter = CALayer.blur(), let colorMatrixFilter = CALayer.colorMatrix() {
-                blurFilter.setValue(2.0 as NSNumber, forKey: "inputRadius")
-                blurFilter.setValue(true as NSNumber, forKey: "inputNormalizeEdges")
+            if let colorMatrixFilter = CALayer.colorMatrix() {
                 var matrix: [Float32] = RestingBackgroundView.colorMatrix(isDark: isDark)
                 colorMatrixFilter.setValue(NSValue(bytes: &matrix, objCType: "{CAColorMatrix=ffffffffffffffffffff}"), forKey: "inputColorMatrix")
-                sublayer.filters = [blurFilter, colorMatrixFilter]
-                sublayer.setValue(0.25, forKey: "scale")
-                sublayer.setValue("RestingBackgroundView-\(UInt(bitPattern: ObjectIdentifier(self)))", forKey: "groupName")
+                sublayer.filters = [colorMatrixFilter]
+                sublayer.setValue(1.0, forKey: "scale")
             }
         }
     }
@@ -361,6 +358,11 @@ public final class LiquidLensView: UIView {
                     let function = unsafeBitCast(method, to: ObjCMethod.self)
                     function(lensView, selector, true)
                 }
+            }
+
+            // Telepath: the resting tint from before 13.2 (Patchgram's fix), where the lens has it.
+            if lensView.responds(to: NSSelectorFromString("setRestingBackgroundColor:")) {
+                lensView.setValue(UIColor(white: 0.0, alpha: 0.1), forKey: "restingBackgroundColor")
             }
 
             // The lens's flex is `LiquidLensFlex`, planned with its position. UIKit's, which guesses the lens's motion by

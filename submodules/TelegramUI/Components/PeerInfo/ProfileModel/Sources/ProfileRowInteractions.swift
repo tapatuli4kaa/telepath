@@ -132,6 +132,9 @@ public func profileRowInteraction(_ row: ProfileInfoRow, context: ProfileRowCont
             menu: [menuItem(.copyBirthday, .copyBirthday)],
             iconAction: isToday ? .sendGift : nil
         )
+    case let .peerId(id):
+        // Telepath: a tap does nothing; the long-press menu copies the ID.
+        return ProfileRowInteraction(tap: .none, menu: [menuItem(.copyPeerId, .copyPeerId(id))])
     case .fakeChannelWarning(canCopy: false), .scamChannelWarning(canCopy: false), .fakeGroupWarning(canCopy: false), .scamGroupWarning(canCopy: false):
         // Nothing to copy: no menu, as today's (6a review M3).
         return ProfileRowInteraction(tap: .none, menu: [])

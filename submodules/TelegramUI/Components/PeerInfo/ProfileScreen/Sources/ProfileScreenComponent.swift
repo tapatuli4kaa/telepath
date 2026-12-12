@@ -175,6 +175,8 @@ final class ProfileScreenComponent: Component {
             return "scam"
         case .channelDescription:
             return "description"
+        case .peerId:
+            return "peerId"
         }
     }
 
@@ -352,6 +354,9 @@ final class ProfileScreenComponent: Component {
             case .scamGroupWarning:
                 label = strings.Channel_Info_Description
                 value = strings.GroupInfo_ScamGroupWarning
+            case let .peerId(id):
+                label = TelepathStrings(strings).peerIdLabel
+                value = id
             case .businessHours, .location:
                 // Rows drawn by views of their own; the row keeps its tap, menu and highlight.
                 guard let custom = textContext.customRows[rowId] else {
@@ -1358,7 +1363,12 @@ final class ProfileScreenComponent: Component {
                 }
                 // The rows' text is built in the sentinel colours, the same in both looks; the cards draw it in `cardColors`
                 // as layers whose colours animate on the look switch (`ProfileInfoRowView.tinted`).
-                let infoRows = ProfileScreenComponent.infoRows(content.infoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
+                // Telepath: the peer's ID as the info card's last row.
+                var shownInfoRows = content.infoRows
+                if TelepathSettings.showPeerIds, let peer = component.data?.peer {
+                    shownInfoRows.append(.peerId(TelepathSettings.displayId(peer.id)))
+                }
+                let infoRows = ProfileScreenComponent.infoRows(shownInfoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
                 var infoInteractions = Dictionary(infoRows.map { ($0.row.id, $0.interaction) }, uniquingKeysWith: { first, _ in first })
                 let infoRowHeights = self.infoCardView.measure(rows: infoRows.map(\.row), width: cardWidth, context: component.context, theme: theme, colors: cardColors, transition: transition)
                 let encryptionKeyImage = component.data?.encryptionKeyFingerprint.flatMap { secretChatKeyImage($0, size: CGSize(width: 24.0, height: 24.0)) }

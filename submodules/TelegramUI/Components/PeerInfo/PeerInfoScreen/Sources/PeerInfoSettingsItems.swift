@@ -178,7 +178,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             }))
         }
         
-        items[.telepath]!.append(PeerInfoScreenDisclosureItem(id: 0, text: "Telepath", icon: PresentationResourcesSettings.telepath, action: {
+        items[.telepath]!.append(PeerInfoScreenDisclosureItem(id: 0, text: TelepathStrings(presentationData.strings).settingsTitle, icon: PresentationResourcesSettings.telepath, action: {
             interaction.openSettings(.telepath)
         }))
         

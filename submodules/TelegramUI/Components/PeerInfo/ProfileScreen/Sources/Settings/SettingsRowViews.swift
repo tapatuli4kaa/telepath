@@ -248,6 +248,8 @@ enum SettingsRowBuilder {
                     cardRows.append(disclosure("faq", icon: PresentationResourcesSettings.faq, title: strings.Settings_FAQ, destination: .faq))
                 case .features:
                     cardRows.append(disclosure("tips", icon: PresentationResourcesSettings.tips, title: strings.Settings_Tips, destination: .tips))
+                case .telepath:
+                    cardRows.append(disclosure("telepath", icon: PresentationResourcesSettings.telepath, title: TelepathStrings(strings).settingsTitle, destination: .telepath))
                 }
             }
             if !cardRows.isEmpty {

@@ -1923,7 +1923,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.window?.makeKeyAndVisible()
 
         if let message = self.launchStorageError {
-            let alert = UIAlertController(title: "Telepath", message: message, preferredStyle: .alert)
+            let alert = UIAlertController(title: "telepath", message: message, preferredStyle: .alert)
             self.mainWindow?.presentNative(alert)
             return
         }

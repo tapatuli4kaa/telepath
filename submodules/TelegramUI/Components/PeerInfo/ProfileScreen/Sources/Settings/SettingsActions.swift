@@ -39,6 +39,8 @@ enum SettingsDestination {
     case passwordSetup
     case dataAndStorage
     case appearance
+    /// Telepath: the client's own settings.
+    case telepath
     case language
     case premium
     case premiumGift
@@ -210,6 +212,8 @@ extension SettingsScreen {
             self.trimPush(dataAndStorageController(context: context))
         case .appearance:
             self.trimPush(themeSettingsController(context: context))
+        case .telepath:
+            self.trimPush(telepathSettingsController(context: context))
         case .language:
             self.trimPush(LocalizationListController(context: context))
         case .premium:

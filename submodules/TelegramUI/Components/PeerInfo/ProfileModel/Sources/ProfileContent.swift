@@ -304,6 +304,8 @@ public enum ProfileInfoRow: Equatable {
     /// copies the description, when there is one (`canCopy`; today's bio menu guards on an empty bio).
     case fakeChannelWarning(canCopy: Bool)
     case scamChannelWarning(canCopy: Bool)
+    /// Telepath: the peer's ID in the Bot API form; a long press copies it.
+    case peerId(String)
 }
 
 /// A card before the info card, in today's order (A §2.1.1).

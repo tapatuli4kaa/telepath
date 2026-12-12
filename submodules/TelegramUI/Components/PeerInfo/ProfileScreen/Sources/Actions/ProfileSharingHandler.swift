@@ -74,6 +74,9 @@ final class ProfileSharingHandler: ProfileActionHandler {
             self.openQrCode()
         case .copyBirthday:
             self.copyBirthday()
+        case let .copyPeerId(id):
+            UIPasteboard.general.string = id
+            self.copyToast(self.environment.presentationData.strings.Conversation_TextCopied)
         case .copyBio:
             self.copyBio()
         case .translateBio:

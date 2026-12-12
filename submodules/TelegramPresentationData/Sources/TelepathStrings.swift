@@ -18,7 +18,7 @@ public struct TelepathStrings {
 
     // MARK: - Client settings
 
-    public var settingsTitle: String { return "Telepath" }
+    public var settingsTitle: String { return "telepath" }
     public var settingsProfilesHeader: String { return self.text("PROFILES", "ПРОФИЛИ") }
     public var settingsShowIds: String { return self.text("Show IDs", "Показывать ID") }
     public var settingsShowIdsInfo: String { return self.text("The ID of users, bots, groups and channels is shown in their profile.", "ID пользователей, ботов, групп и каналов показывается в их профиле.") }
@@ -31,7 +31,7 @@ public struct TelepathStrings {
     public var settingsJoinDatesInfo: String { return self.text("Member lists of groups and channels show when each person joined.", "В списке участников группы или канала под именем показывается, когда человек вступил.") }
 
     public func settingsVersion(_ version: String, _ build: String) -> String {
-        return "Telepath \(version) (\(build))"
+        return "telepath \(version) (\(build))"
     }
 
     // MARK: - Profiles, member lists, messages

@@ -12,6 +12,8 @@ public enum SettingsSection: Int, CaseIterable {
     case apps
     case shortcuts
     case advanced
+    /// Telepath: the client's own settings.
+    case telepath
     case payment
     case extra
     case support
@@ -132,6 +134,8 @@ public enum SettingsRow: Equatable {
     case askQuestion
     case faq
     case features
+    /// Telepath: the client's own settings.
+    case telepath
 }
 
 /// What the Settings list's rows depend on, as plain values (from `PeerInfoScreenData` and its `globalSettings`, the
@@ -212,6 +216,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     rows[.shortcuts] = shortcuts
 
     rows[.advanced] = [.notifications(warning: f.notificationsWarning), .privacy, .dataAndStorage, .appearance, .powerSaving(isOn: f.powerSavingOn), .language]
+    rows[.telepath] = [.telepath]
 
     var payment: [SettingsRow] = []
     let showsPremium = !f.premiumDisabled || f.contextIsPremium

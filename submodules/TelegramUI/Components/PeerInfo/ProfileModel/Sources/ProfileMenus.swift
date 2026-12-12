@@ -90,6 +90,8 @@ public enum ProfileMenuItemKind: Equatable {
     case copyPhone
     case copyUsername
     case copyBirthday
+    /// Telepath: the peer's ID.
+    case copyPeerId
     case copyBio
     case translateBio
     case copyNote
