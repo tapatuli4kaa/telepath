@@ -163,6 +163,8 @@ enum PeerInfoContextSubject {
     case businessLocation(String)
     case birthday
     case peerId(String)
+    // Telepath: any plain value offered for copying, such as a join date.
+    case copyText(String)
 }
 
 enum PeerInfoSettingsSection {
@@ -2797,6 +2799,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.boostStatusDisposable?.dispose()
         self.personalChannelsDisposable?.dispose()
         self.autoTranslateDisposable?.dispose()
+        // Telepath
+        self.telepathJoinDateDisposable?.dispose()
+        self.telepathMemberJoinTitleDisposable?.dispose()
     }
     
     override func didLoad() {
@@ -2864,6 +2869,14 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     private var preloadedWalletCard: WalletCard?
     private let shareThemePreloadDisposable = MetaDisposable()
     private var didPreloadShareTheme = false
+    
+    // Telepath: the join-date rows. The store's answers relayout the page (`telepathJoinDateDisposable`); the member
+    // row's chat (`telepathMemberJoinPeerId`) is found in the navigation stack once, and its title is followed.
+    private var telepathJoinDateDisposable: Disposable?
+    private var telepathMemberJoinPeerId: EnginePeer.Id?
+    private var telepathMemberJoinTitle: String?
+    private var telepathMemberJoinTitleDisposable: Disposable?
+    private var telepathMemberJoinRequested = false
 
     private func updateData(_ data: PeerInfoScreenData) {
         let previousData = self.data
@@ -2883,6 +2896,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
         }
         self.data = data
+        // Telepath: ask for the join dates this profile shows.
+        self.updateTelepathOwnJoinDate(peer: data.peer)
+        self.updateTelepathMemberJoinDate(peer: data.peer)
         if previousData?.members?.membersContext !== data.members?.membersContext {
             if let peer = data.peer, let _ = data.members {
                 self.groupMembersSearchContext = GroupMembersSearchContext(context: self.context, peerId: peer.id)
@@ -4706,6 +4722,76 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.headerNode.requestUpdateLayout?(animated)
     }
     
+    // Telepath: ask when this account joined the channel shown. A legacy group needs nothing fetched: its participant
+    // list, join dates included, is in the cached data.
+    private func updateTelepathOwnJoinDate(peer: EnginePeer?) {
+        guard TelepathSettings.showJoinDates, !self.isSettings, case let .channel(channel) = peer, channel.participationStatus == .member else {
+            return
+        }
+        self.observeTelepathJoinDateStore()
+        TelepathJoinDateStore.shared.request(context: self.context, peerId: channel.id, participantId: self.context.account.peerId)
+    }
+    
+    // Telepath: ask when the user whose profile this is joined the group or channel it was opened from. Until the
+    // screen is in a navigation stack the chat cannot be found, so every data update retries until it is.
+    private func updateTelepathMemberJoinDate(peer: EnginePeer?) {
+        guard TelepathSettings.showJoinDates, !self.isSettings, !self.isMyProfile, case let .user(user) = peer, user.id != self.context.account.peerId else {
+            return
+        }
+        if self.telepathMemberJoinPeerId == nil {
+            guard let controller = self.controller, let sourcePeerId = telepathMemberJoinSourcePeerId(controller: controller) else {
+                return
+            }
+            self.telepathMemberJoinPeerId = sourcePeerId
+            self.telepathMemberJoinTitleDisposable = (self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: sourcePeerId))
+            |> deliverOnMainQueue).startStrict(next: { [weak self] sourcePeer in
+                guard let self, let sourcePeer else {
+                    return
+                }
+                let title = sourcePeer.compactDisplayTitle
+                if self.telepathMemberJoinTitle != title {
+                    self.telepathMemberJoinTitle = title
+                    self.requestLayout(animated: false)
+                }
+            })
+        }
+        guard let sourcePeerId = self.telepathMemberJoinPeerId, !self.telepathMemberJoinRequested else {
+            return
+        }
+        self.telepathMemberJoinRequested = true
+        self.observeTelepathJoinDateStore()
+        TelepathJoinDateStore.shared.request(context: self.context, peerId: sourcePeerId, participantId: user.id)
+    }
+    
+    // Telepath: the "Joined «chat»" row's title and date, or nil while either is missing.
+    private var telepathMemberJoined: (title: String, timestamp: Int32)? {
+        guard TelepathSettings.showJoinDates, let sourcePeerId = self.telepathMemberJoinPeerId, let title = self.telepathMemberJoinTitle else {
+            return nil
+        }
+        guard let timestamp = TelepathJoinDateStore.shared.cachedDate(accountPeerId: self.context.account.peerId, peerId: sourcePeerId, participantId: self.peerId) else {
+            return nil
+        }
+        return (title, timestamp)
+    }
+    
+    // Telepath: the rows are built from the store's cache during layout, so an answer for this screen relayouts it.
+    private func observeTelepathJoinDateStore() {
+        guard self.telepathJoinDateDisposable == nil else {
+            return
+        }
+        self.telepathJoinDateDisposable = (TelepathJoinDateStore.shared.updated
+        |> deliverOnMainQueue).startStrict(next: { [weak self] key in
+            guard let self, key.accountPeerId == self.context.account.peerId else {
+                return
+            }
+            let isOwnMembershipRow = key.participantId == self.context.account.peerId && self.data?.peer?.id == key.peerId
+            let isMemberRow = key.participantId == self.peerId && key.peerId == self.telepathMemberJoinPeerId
+            if isOwnMembershipRow || isMemberRow {
+                self.requestLayout(animated: true)
+            }
+        })
+    }
+    
     private func openDeletePeer() {
         let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.peerId))
         |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
@@ -5763,7 +5849,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             insets.left += sideInsets.sectionLeft
             insets.right += sideInsets.sectionRight
             
-            let items = self.isSettings ? settingsItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isExpanded: self.headerNode.isAvatarExpanded) : infoItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, reactionSourceMessageId: self.reactionSourceMessageId, canDeleteReaction: self.canDeleteReaction, callMessages: self.callMessages, chatLocation: self.chatLocation, isOpenedFromChat: self.isOpenedFromChat, isMyProfile: self.isMyProfile)
+            let items = self.isSettings ? settingsItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isExpanded: self.headerNode.isAvatarExpanded) : infoItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, reactionSourceMessageId: self.reactionSourceMessageId, canDeleteReaction: self.canDeleteReaction, callMessages: self.callMessages, chatLocation: self.chatLocation, isOpenedFromChat: self.isOpenedFromChat, isMyProfile: self.isMyProfile, telepathMemberJoined: self.telepathMemberJoined) // Telepath: telepathMemberJoined
             
             contentHeight += headerHeight
             if !((self.isSettings || self.isMyProfile) && self.state.isEditing) {

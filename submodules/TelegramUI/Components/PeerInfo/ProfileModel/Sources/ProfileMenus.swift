@@ -90,7 +90,7 @@ public enum ProfileMenuItemKind: Equatable {
     case copyPhone
     case copyUsername
     case copyBirthday
-    /// Telepath: the peer's ID.
+    /// Telepath: the peer's ID, or any other plain value of a Telepath row (a join date): "Copy".
     case copyPeerId
     case copyBio
     case translateBio

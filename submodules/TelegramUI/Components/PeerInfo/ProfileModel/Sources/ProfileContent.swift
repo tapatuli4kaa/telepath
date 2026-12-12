@@ -310,6 +310,11 @@ public enum ProfileInfoRow: Equatable {
     case scamChannelWarning(canCopy: Bool)
     /// Telepath: the peer's ID in the Bot API form; a long press copies it.
     case peerId(String)
+    /// Telepath: the date this account joined the group or channel shown, formatted; a long press copies it.
+    case telepathJoined(String)
+    /// Telepath: the date this user joined the group or channel the profile was opened from (`title`), formatted; a
+    /// long press copies it.
+    case telepathMemberJoined(title: String, date: String)
 }
 
 /// A card before the info card, in today's order (A §2.1.1).

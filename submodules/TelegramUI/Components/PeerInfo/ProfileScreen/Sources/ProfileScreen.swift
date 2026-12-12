@@ -118,6 +118,13 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
     private var translationSettings: TranslationSettings = .defaultSettings
     /// The data's `forceIsContact`, which is set on the same data object: the page compares it as a value.
     private var isContactForced = false
+    /// Telepath: the join-date rows. The store's answers for this profile lay the page out again; the member row's chat
+    /// (`telepathMemberJoinPeerId`) is found in the navigation stack once, and its title is followed.
+    private var telepathJoinDateDisposable: Disposable?
+    private var telepathMemberJoinPeerId: EnginePeer.Id?
+    private var telepathMemberJoinTitle: String?
+    private var telepathMemberJoinTitleDisposable: Disposable?
+    private var telepathMemberJoinRequested = false
 
     let actionEnvironment: ProfileActionEnvironment
     let actionRouter: ProfileActionRouter
@@ -408,6 +415,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         // it: `ProfileOrbitIntro`).
         self.subscribeToForumTopicExceptionsIfNeeded(data: firstData)
         self.subscribeToOrbitGiftsIfNeeded(data: firstData)
+        // Telepath
+        self.updateTelepathJoinDates(data: firstData)
         if firstData.members != nil, let peerId = firstData.peer?.id {
             self.search.prepareMembersSearch(peerId: peerId)
         }
@@ -442,6 +451,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
             self.actionEnvironment.presentationData = presentationData
             self.subscribeToForumTopicExceptionsIfNeeded(data: data)
             self.subscribeToOrbitGiftsIfNeeded(data: data)
+            // Telepath
+            self.updateTelepathJoinDates(data: data)
             let musicBefore = self.musicHandler?.track.map { _ in self.musicHandler?.displayTrack?.fileId }
             self.musicHandler?.update(data: data)
             let musicAfter = self.musicHandler?.track.map { _ in self.musicHandler?.displayTrack?.fileId }
@@ -746,6 +757,83 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         #endif
     }
 
+    // MARK: - Telepath: join dates
+
+    /// Telepath: asks for the join dates this profile shows: this account's in the channel shown (a legacy group's is in
+    /// its cached data), and the user's in the chat the profile was opened from.
+    private func updateTelepathJoinDates(data: PeerInfoScreenData) {
+        guard TelepathSettings.showJoinDates else {
+            return
+        }
+        if case let .channel(channel) = data.peer, channel.participationStatus == .member {
+            self.observeTelepathJoinDateStore()
+            TelepathJoinDateStore.shared.request(context: self.context, peerId: channel.id, participantId: self.context.account.peerId)
+        }
+        self.updateTelepathMemberJoinDate()
+    }
+
+    /// Telepath: asks when the user shown joined the group or channel the profile was opened from. Until the screen is
+    /// in a navigation stack the chat cannot be found, so each data update and appearance retries until it is.
+    private func updateTelepathMemberJoinDate() {
+        guard TelepathSettings.showJoinDates, !profileEntryIsMyProfile(self.entry), case let .user(user) = self.currentData?.peer, user.id != self.context.account.peerId else {
+            return
+        }
+        if self.telepathMemberJoinPeerId == nil {
+            guard let sourcePeerId = telepathMemberJoinSourcePeerId(controller: self) else {
+                return
+            }
+            self.telepathMemberJoinPeerId = sourcePeerId
+            self.telepathMemberJoinTitleDisposable = (self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: sourcePeerId))
+            |> deliverOnMainQueue).startStrict(next: { [weak self] sourcePeer in
+                guard let self, let sourcePeer else {
+                    return
+                }
+                let title = sourcePeer.compactDisplayTitle
+                if self.telepathMemberJoinTitle != title {
+                    self.telepathMemberJoinTitle = title
+                    self.relayoutPage()
+                }
+            })
+        }
+        guard let sourcePeerId = self.telepathMemberJoinPeerId, !self.telepathMemberJoinRequested else {
+            return
+        }
+        self.telepathMemberJoinRequested = true
+        self.observeTelepathJoinDateStore()
+        TelepathJoinDateStore.shared.request(context: self.context, peerId: sourcePeerId, participantId: user.id)
+    }
+
+    /// Telepath: the "Joined «chat»" row's chat title and date, or nil while either is missing. The page reads it at
+    /// each layout.
+    var telepathMemberJoined: (title: String, timestamp: Int32)? {
+        guard TelepathSettings.showJoinDates, let sourcePeerId = self.telepathMemberJoinPeerId, let title = self.telepathMemberJoinTitle else {
+            return nil
+        }
+        guard let timestamp = TelepathJoinDateStore.shared.cachedDate(accountPeerId: self.context.account.peerId, peerId: sourcePeerId, participantId: self.peerId) else {
+            return nil
+        }
+        return (title, timestamp)
+    }
+
+    /// Telepath: the rows are built from the store's cache during layout, so an answer for this profile lays it out again.
+    private func observeTelepathJoinDateStore() {
+        guard self.telepathJoinDateDisposable == nil else {
+            return
+        }
+        let accountPeerId = self.context.account.peerId
+        self.telepathJoinDateDisposable = (TelepathJoinDateStore.shared.updated
+        |> deliverOnMainQueue).startStrict(next: { [weak self] key in
+            guard let self, key.accountPeerId == accountPeerId else {
+                return
+            }
+            let isOwnMembershipRow = key.participantId == accountPeerId && self.currentData?.peer?.id == key.peerId
+            let isMemberRow = key.participantId == self.peerId && key.peerId == self.telepathMemberJoinPeerId
+            if isOwnMembershipRow || isMemberRow {
+                self.relayoutPage()
+            }
+        })
+    }
+
     /// The page lays out again (a value it reads from the environment changed). While it is lent to the chat-title
     /// expansion its layout waits for the return: only the gifts' intro goes on.
     func relayoutPage() {
@@ -791,6 +879,9 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         self.refreshMessageTagStatsDisposable?.dispose()
         self.widgetPageStorageDisposable?.dispose()
         self.widgetPageChatDisposable?.dispose()
+        // Telepath
+        self.telepathJoinDateDisposable?.dispose()
+        self.telepathMemberJoinTitleDisposable?.dispose()
         if let observer = self.widgetAvailabilityObserver {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -1087,6 +1178,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.refreshPersonalChannelsIfNeeded()
+        // Telepath: the chat the profile was opened from is known once the screen is in the navigation stack.
+        self.updateTelepathMemberJoinDate()
         // The chat-title expansion's intro waits for the page's return (`ProfileOrbitIntro.landsOnReturn`).
         if !(self.orbitIntro.landsOnReturn && self.pageView?.isLentToExpansion == true) {
             self.landOrbitIntro()

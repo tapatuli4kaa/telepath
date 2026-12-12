@@ -209,7 +209,14 @@ private final class PeerInfoScreenMemberItemNode: PeerInfoScreenItemNode {
             itemHeight = .peerList
             // Telepath: when the member joined, instead of the presence line.
             if TelepathSettings.showJoinDates, case let .channelMember(participant, _) = item.member, case let .member(_, invitedAt, _, _, _, _) = participant.participant, invitedAt > 0 {
-                itemText = .text(TelepathStrings(presentationData.strings).joined(stringForMediumCompactDate(timestamp: invitedAt, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat)), .secondary)
+                // Telepath: "today at 14:22" as Patchgram shows it; a channel's list says "subscribed", a group's says "joined".
+                let telepathStrings = TelepathStrings(presentationData.strings)
+                let dateString = humanReadableStringForTimestamp(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: invitedAt, alwaysShowTime: true).string
+                var isBroadcast = false
+                if case let .channel(channel) = item.enclosingPeer, case .broadcast = channel.info {
+                    isBroadcast = true
+                }
+                itemText = .text(isBroadcast ? telepathStrings.subscribed(dateString) : telepathStrings.joined(dateString), .secondary)
             } else {
                 itemText = .presence
             }

@@ -177,6 +177,11 @@ final class ProfileScreenComponent: Component {
             return "description"
         case .peerId:
             return "peerId"
+        // Telepath
+        case .telepathJoined:
+            return "telepathJoined"
+        case .telepathMemberJoined:
+            return "telepathMemberJoined"
         }
     }
 
@@ -357,6 +362,14 @@ final class ProfileScreenComponent: Component {
             case let .peerId(id):
                 label = TelepathStrings(strings).peerIdLabel
                 value = id
+            case let .telepathJoined(date):
+                // Telepath
+                label = TelepathStrings(strings).joinedDateLabel
+                value = date
+            case let .telepathMemberJoined(title, date):
+                // Telepath
+                label = TelepathStrings(strings).memberJoinedLabel(title)
+                value = date
             case .businessHours, .location:
                 // Rows drawn by views of their own; the row keeps its tap, menu and highlight.
                 guard let custom = textContext.customRows[rowId] else {
@@ -1379,6 +1392,16 @@ final class ProfileScreenComponent: Component {
                 var shownInfoRows = content.infoRows
                 if TelepathSettings.showPeerIds, let peer = component.data?.peer {
                     shownInfoRows.append(.peerId(TelepathSettings.displayId(peer.id)))
+                }
+                // Telepath: the join dates after it, once known: this account's in the channel or group shown (not on a
+                // topic, which would repeat the group's), and the user's in the chat the profile was opened from.
+                if TelepathSettings.showJoinDates {
+                    if let data = component.data, data.threadData == nil, let joinedTimestamp = telepathOwnJoinedTimestamp(data: data, accountPeerId: component.context.account.peerId) {
+                        shownInfoRows.append(.telepathJoined(telepathJoinDateString(timestamp: joinedTimestamp, strings: environment.strings)))
+                    }
+                    if let memberJoined = self.controller?.telepathMemberJoined {
+                        shownInfoRows.append(.telepathMemberJoined(title: memberJoined.title, date: telepathJoinDateString(timestamp: memberJoined.timestamp, strings: environment.strings)))
+                    }
                 }
                 let infoRows = ProfileScreenComponent.infoRows(shownInfoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
                 var infoInteractions = Dictionary(infoRows.map { ($0.row.id, $0.interaction) }, uniquingKeysWith: { first, _ in first })

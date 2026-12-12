@@ -47,6 +47,8 @@ enum InfoSection: Int, CaseIterable {
     case personalChannel
     case peerInfo
     case telepathId
+    // Telepath: the join dates, in a block of their own.
+    case telepathJoined
     case agentProviders
     case balances
     case permissions
@@ -67,7 +69,10 @@ func infoItems(
     callMessages: [EngineMessage],
     chatLocation: ChatLocation,
     isOpenedFromChat: Bool,
-    isMyProfile: Bool
+    isMyProfile: Bool,
+    // Telepath: when this peer joined the group or channel the profile was opened from, with that chat's title; nil
+    // when there is no such chat or the date has not arrived.
+    telepathMemberJoined: (title: String, timestamp: Int32)? = nil
 ) -> [(AnyHashable, [PeerInfoScreenItem])] {
     guard let data = data else {
         return []
@@ -982,6 +987,27 @@ func infoItems(
         let idText = TelepathSettings.displayId(peer.id)
         items[.telepathId]!.append(PeerInfoScreenLabeledValueItem(id: 990001, label: "ID", text: idText, textColor: .primary, action: nil, longTapAction: { sourceNode in
             interaction.openPeerInfoContextMenu(.peerId(idText), sourceNode, nil)
+        }, requestLayout: { animated in
+            interaction.requestLayout(animated)
+        }))
+    }
+    
+    // Telepath: the date this account joined the channel or group shown (not on a topic, which would repeat the
+    // group's); a long press offers to copy it. The row appears once the date is known.
+    if TelepathSettings.showJoinDates, data.threadData == nil, let joinedTimestamp = telepathOwnJoinedTimestamp(data: data, accountPeerId: context.account.peerId) {
+        let dateText = telepathJoinDateString(timestamp: joinedTimestamp, strings: presentationData.strings)
+        items[.telepathJoined]!.append(PeerInfoScreenLabeledValueItem(id: 990002, label: TelepathStrings(presentationData.strings).joinedDateLabel, text: dateText, textColor: .primary, action: nil, longTapAction: { sourceNode in
+            interaction.openPeerInfoContextMenu(.copyText(dateText), sourceNode, nil)
+        }, requestLayout: { animated in
+            interaction.requestLayout(animated)
+        }))
+    }
+    
+    // Telepath: the date this user joined the group or channel the profile was opened from, named in the label.
+    if TelepathSettings.showJoinDates, let telepathMemberJoined {
+        let dateText = telepathJoinDateString(timestamp: telepathMemberJoined.timestamp, strings: presentationData.strings)
+        items[.telepathJoined]!.append(PeerInfoScreenLabeledValueItem(id: 990003, label: TelepathStrings(presentationData.strings).memberJoinedLabel(telepathMemberJoined.title), text: dateText, textColor: .primary, action: nil, longTapAction: { sourceNode in
+            interaction.openPeerInfoContextMenu(.copyText(dateText), sourceNode, nil)
         }, requestLayout: { animated in
             interaction.requestLayout(animated)
         }))

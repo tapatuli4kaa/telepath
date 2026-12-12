@@ -27,6 +27,8 @@ swift_library(
         "//submodules/WebUI",
         "//submodules/WalletContext",
         "//submodules/TemporaryCachedPeerDataManager",
+        # Telepath: TelepathJoinDateStore.swift reads the navigation stack.
+        "//submodules/Display",
     ],
     visibility = [
         "//visibility:public",

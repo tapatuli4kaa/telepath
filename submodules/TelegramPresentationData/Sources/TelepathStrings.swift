@@ -37,7 +37,8 @@ public struct TelepathStrings {
     public var settingsForwardDatesInfo: String { return self.text("The menu of a forwarded message shows when its original was written.", "В меню пересланного сообщения показывается, когда был написан оригинал.") }
     public var settingsGroupsHeader: String { return self.text("GROUPS AND CHANNELS", "ГРУППЫ И КАНАЛЫ") }
     public var settingsJoinDates: String { return self.text("Member Join Dates", "Дата вступления участников") }
-    public var settingsJoinDatesInfo: String { return self.text("Member lists of groups and channels show when each person joined.", "В списке участников группы или канала под именем показывается, когда человек вступил.") }
+    // Telepath: the join dates are shown in profiles too.
+    public var settingsJoinDatesInfo: String { return self.text("Member lists of groups and channels show when each person joined; profiles show when you joined the group or channel, and when a member joined the chat you opened them from.", "В списке участников группы или канала под именем показывается, когда человек вступил; в профиле — когда вы вступили в группу или канал и когда участник вступил в чат, из которого открыт его профиль.") }
 
     public func settingsVersion(_ version: String, _ build: String) -> String {
         return "telepath \(version) (\(build))"
@@ -102,6 +103,19 @@ public struct TelepathStrings {
 
     public func joined(_ date: String) -> String {
         return self.text("joined \(date)", "вступил(а) \(date)")
+    }
+
+    // Telepath: a channel's subscriber list says "subscribed" where a group's member list says "joined".
+    public func subscribed(_ date: String) -> String {
+        return self.text("subscribed \(date)", "подписался(-ась) \(date)")
+    }
+
+    // Telepath: the profile row with the date this account joined the group or channel.
+    public var joinedDateLabel: String { return self.text("Joined date", "Дата вступления") }
+
+    // Telepath: the profile row with the date a member joined the group or channel the profile was opened from.
+    public func memberJoinedLabel(_ chatTitle: String) -> String {
+        return self.text("Joined «\(chatTitle)»", "Вступление в «\(chatTitle)»")
     }
 
     public func forwardedWrittenToday(_ time: String) -> String {
