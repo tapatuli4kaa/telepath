@@ -13,6 +13,12 @@ on:
 permissions:
   contents: write
 
+# one build at a time: keeps build numbers unique and lets each run reuse the
+# cache the previous one saved.
+concurrency:
+  group: telepath-ipa
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: xcode-27
@@ -67,6 +73,7 @@ jobs:
         id: compile
         env:
           RESTORED_CACHE: ${{ steps.restore.outputs.cache-matched-key || 'none' }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEPATH_API_ID: ${{ secrets.TELEPATH_API_ID }}
           TELEPATH_API_HASH: ${{ secrets.TELEPATH_API_HASH }}
         run: |
@@ -78,7 +85,12 @@ jobs:
           sed -i '' "s/TELEPATH_API_ID/$TELEPATH_API_ID/; s/TELEPATH_API_HASH/$TELEPATH_API_HASH/" build-system/telepath-configuration.json
 
           APP_VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["app"])')
-          BUILD_NUMBER=$(( $(cat build_number_offset) + ${{ github.run_number }} ))
+          # sequential build number = published releases + 1, so failed or
+          # cancelled runs do not leave gaps. legacy 3737..3740 count as 1..4.
+          BUILD_NUMBER=$(( $(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq 'length') + 1 ))
+          while gh release view "build-$BUILD_NUMBER" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; do
+            BUILD_NUMBER=$((BUILD_NUMBER + 1))
+          done
           echo "APP_VERSION=$APP_VERSION" >> $GITHUB_ENV
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> $GITHUB_ENV
 
