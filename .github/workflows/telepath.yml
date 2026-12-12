@@ -3,6 +3,11 @@ name: telepath ipa
 on:
   workflow_dispatch:
     inputs:
+      configuration:
+        description: "debug_arm64: fast test build. release_arm64: optimized build, several times slower to compile"
+        type: choice
+        options: [ release_arm64, debug_arm64 ]
+        default: release_arm64
       clean_build:
         description: Ignore previously cached Bazel actions
         type: boolean
@@ -18,6 +23,11 @@ permissions:
 concurrency:
   group: telepath-ipa
   cancel-in-progress: false
+
+# a push to main makes a fast debug build to try changes on the phone; an optimized
+# release build is started by hand (actions > telepath ipa > run workflow).
+env:
+  CONFIGURATION: ${{ inputs.configuration || 'debug_arm64' }}
 
 jobs:
   build:
@@ -45,7 +55,9 @@ jobs:
           XCODE_VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["xcode"])')
           sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
           xcodebuild -version
-          echo "CACHE_PREFIX=telepath-v1-${{ runner.arch }}-${{ hashFiles('versions.json', '.bazelrc') }}-" >> "$GITHUB_ENV"
+          # each configuration keeps its own cache: their actions never overlap.
+          if [ "$CONFIGURATION" = release_arm64 ]; then KIND=""; else KIND="$CONFIGURATION-"; fi
+          echo "CACHE_PREFIX=telepath-v1-$KIND${{ runner.arch }}-${{ hashFiles('versions.json', '.bazelrc') }}-" >> "$GITHUB_ENV"
 
       # Each run saves a new immutable snapshot. Bazel checks individual
       # action keys, so a source edit need not invalidate every dependency.
@@ -102,10 +114,10 @@ jobs:
             build \
             --configurationPath=build-system/telepath-configuration.json \
             --codesigningInformationPath=build-system/fake-codesigning \
-            --configuration=release_arm64 \
+            --configuration="$CONFIGURATION" \
             --buildNumber="$BUILD_NUMBER"
 
-          echo "Bazel build took $((SECONDS - START))s. Restored cache: $RESTORED_CACHE" >> "$GITHUB_STEP_SUMMARY"
+          echo "$CONFIGURATION build took $((SECONDS - START))s. Restored cache: $RESTORED_CACHE" >> "$GITHUB_STEP_SUMMARY"
           mkdir -p "$GITHUB_WORKSPACE/out"
           IPA="bazel-bin/Telegram/Telegram.ipa"
           if [ ! -f "$IPA" ]; then
@@ -126,8 +138,8 @@ jobs:
         run: |
           gh release create "build-$BUILD_NUMBER" out/Telepath.ipa \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Telepath $APP_VERSION ($BUILD_NUMBER)" \
-            --notes "self-signed build: re-sign with sideloadly or altstore before installing"
+            --title "Telepath $APP_VERSION ($BUILD_NUMBER)$([ "$CONFIGURATION" = debug_arm64 ] && echo ' debug')" \
+            --notes "$CONFIGURATION, self-signed: re-sign with sideloadly or altstore before installing"
 
       # Only export selected dependency outputs, never the active cache.
       # A cache service outage must not invalidate an already published IPA.
