@@ -8,12 +8,12 @@ public enum SettingsSection: Int, CaseIterable {
     case accounts
     case myProfile
     case wallet
+    /// Telepath: the client's own settings, right under Money.
+    case telepath
     case proxy
     case apps
     case shortcuts
     case advanced
-    /// Telepath: the client's own settings.
-    case telepath
     case payment
     case extra
     case support

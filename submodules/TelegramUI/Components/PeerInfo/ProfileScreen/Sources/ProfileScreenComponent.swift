@@ -1388,19 +1388,21 @@ final class ProfileScreenComponent: Component {
                 }
                 // The rows' text is built in the sentinel colours, the same in both looks; the cards draw it in `cardColors`
                 // as layers whose colours animate on the look switch (`ProfileInfoRowView.tinted`).
-                // Telepath: the peer's ID as the info card's last row.
-                var shownInfoRows = content.infoRows
+                // Telepath: the peer's ID and the join dates in a card of their own under the info card, as the classic
+                // profile shows them.
+                let shownInfoRows = content.infoRows
+                var telepathRows: [ProfileInfoRow] = []
                 if TelepathSettings.showPeerIds, let peer = component.data?.peer {
-                    shownInfoRows.append(.peerId(TelepathSettings.displayId(peer.id)))
+                    telepathRows.append(.peerId(TelepathSettings.displayId(peer.id)))
                 }
                 // Telepath: the join dates after it, once known: this account's in the channel or group shown (not on a
                 // topic, which would repeat the group's), and the user's in the chat the profile was opened from.
                 if TelepathSettings.showJoinDates {
                     if let data = component.data, data.threadData == nil, let joinedTimestamp = telepathOwnJoinedTimestamp(data: data, accountPeerId: component.context.account.peerId) {
-                        shownInfoRows.append(.telepathJoined(telepathJoinDateString(timestamp: joinedTimestamp, strings: environment.strings)))
+                        telepathRows.append(.telepathJoined(telepathJoinDateString(timestamp: joinedTimestamp, strings: environment.strings)))
                     }
                     if let memberJoined = self.controller?.telepathMemberJoined {
-                        shownInfoRows.append(.telepathMemberJoined(title: memberJoined.title, date: telepathJoinDateString(timestamp: memberJoined.timestamp, strings: environment.strings)))
+                        telepathRows.append(.telepathMemberJoined(title: memberJoined.title, date: telepathJoinDateString(timestamp: memberJoined.timestamp, strings: environment.strings)))
                     }
                 }
                 let infoRows = ProfileScreenComponent.infoRows(shownInfoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
@@ -1461,6 +1463,14 @@ final class ProfileScreenComponent: Component {
                 } else if let infoFooter = content.infoFooter, let footer = ProfileScreenComponent.botComment(infoFooter, rowsContext: botRowsContext) {
                     stackSections.append(ProfileSectionStackView.Section(id: "infoFooter", header: nil, rows: [], footer: footer))
                     stackFooters["infoFooter"] = infoFooter
+                }
+                if !telepathRows.isEmpty {
+                    var rows: [ProfileInfoCardView.Row] = []
+                    for item in ProfileScreenComponent.infoRows(telepathRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels) {
+                        rows.append(item.row)
+                        infoInteractions[item.row.id] = item.interaction
+                    }
+                    stackSections.append(ProfileSectionStackView.Section(id: "telepathInfo", header: nil, rows: rows, footer: nil))
                 }
                 for section in content.sections {
                     var rows: [ProfileInfoCardView.Row] = []
