@@ -5,6 +5,21 @@ anywhere in the codebase: building, testing, driving the simulators, and the rul
 subsystem's own notes are in a `CLAUDE.md` beside its code, which Claude Code loads when files under that directory
 are read; "Subsystem guides" below lists them. **Put a new subsystem's notes there, not here.**
 
+## Telepath
+
+This repository is Telepath, a fork of Telegram-iOS. Read `README.md` first. The rest of this file is upstream's guide
+to the Telegram codebase.
+
+- **No Mac in the loop.** Telepath is built only by GitHub Actions (`.github/workflows/telepath.yml`): one IPA per push
+  to `main`, published as release `build-N`. Every change is verified by that build, so write Swift with care: most
+  modules compile with `-warnings-as-errors`.
+- **Mark Telepath edits.** Put `Telepath:` in a comment at each change to upstream code, so upstream merges stay
+  tractable. Prefer adding code (new cases, new files, high stable ids) to rewriting upstream code.
+- **Strings.** Telepath's interface text goes in `TelepathStrings` (`submodules/TelegramPresentationData`), in English
+  and Russian. Telegram's own Russian strings come from its server, which has none of Telepath's.
+- **Settings.** Client options are in `TelepathSettings` (`submodules/TelegramUIPreferences`), cached in memory because
+  message and member cells read them on every layout.
+
 ## Build
 
 The app is built using Bazel via the `Make.py` wrapper. There is no selective per-module build — the only supported invocation builds the full `Telegram/Telegram` target.

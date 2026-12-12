@@ -1,116 +1,49 @@
-# Telegram iOS Source Code Compilation Guide
+# telepath
 
-We welcome all developers to use our API and source code to create applications on our platform.
-There are several things we require from **all developers** for the moment.
+неофициальный клиент telegram для ios на основе [telegram-ios](https://github.com/TelegramMessenger/Telegram-iOS).
 
-# Creating your Telegram Application
+## что добавляет telepath
 
-1. [**Obtain your own api_id**](https://core.telegram.org/api/obtaining_api_id) for your application.
-2. Please **do not** use the name Telegram for your app — or make sure your users understand that it is unofficial.
-3. Kindly **do not** use our standard logo (white paper plane in a blue circle) as your app's logo.
-3. Please study our [**security guidelines**](https://core.telegram.org/mtproto/security_guidelines) and take good care of your users' data and privacy.
-4. Please remember to publish **your** code too in order to comply with the licences.
+все настройки собраны в разделе «настройки → telepath».
 
-# Quick Compilation Guide
+- **id в профиле.** у пользователей, ботов, групп и каналов показывается id в формате bot api (каналы с префиксом `-100`). скопировать можно долгим нажатием.
+- **секунды во времени сообщений.**
+- **дата оригинала у пересланных.** в контекстном меню пересланного сообщения видно, когда был написан оригинал.
+- **дата вступления участников** в списках участников групп и каналов.
+- **расширенный редактор темы** («настройки → оформление»):
+  - меняет любой цвет темы, с поиском и превью;
+  - палитра заменяет цвет сразу везде;
+  - есть отмена, импорт и экспорт `.tgios-theme`.
+- **ссылки `tp://`.** работают так же, как `tg://`, но не пересекаются с официальным клиентом.
 
-## Get the Code
+интерфейс telepath переведён на русский и английский: язык выбирается по языку приложения. строки лежат в `submodules/TelegramPresentationData/Sources/TelepathStrings.swift`.
 
-```
-git clone --recursive -j8 https://github.com/TelegramMessenger/Telegram-iOS.git
-```
+## сборка
 
-## Setup Xcode
+ipa собирает github actions (`.github/workflows/telepath.yml`) на каждый пуш в `main`.
 
-Install Xcode (directly from https://developer.apple.com/download/applications or using the App Store).
+- **номер билда** — порядковый: количество релизов + 1.
+- **готовая сборка** публикуется в [releases](../../releases) как `build-N`.
+- **кэш bazel** переиспользуется между сборками, поэтому повторные билды быстрые. запуск вручную с `clean_build` собирает всё с нуля.
 
-## Adjust Configuration
+нужны секреты репозитория `TELEPATH_API_ID` и `TELEPATH_API_HASH` с [my.telegram.org](https://my.telegram.org).
 
-1. Generate a random identifier:
-```
-openssl rand -hex 8
-```
-2. Create a new Xcode project. Use `Telegram` as the Product Name. Use `org.{identifier from step 1}` as the Organization Identifier.
-3. Open `Keychain Access` and navigate to `Certificates`. Locate `Apple Development: your@email.address (XXXXXXXXXX)` and double tap the certificate. Under `Details`, locate `Organizational Unit`. This is the Team ID.
-4. Edit `build-system/template_minimal_development_configuration.json`. Use data from the previous steps.
+сборка самоподписанная, поэтому перед установкой ipa надо переподписать (sideloadly, altstore и т.п.).
 
-## Generate an Xcode project
+## где что лежит
 
-```
-python3 build-system/Make/Make.py \
-    --cacheDir="$HOME/telegram-bazel-cache" \
-    generateProject \
-    --configurationPath=build-system/template_minimal_development_configuration.json \
-    --xcodeManagedCodesigning
-```
+| что | где |
+|---|---|
+| настройки telepath | `submodules/TelegramUIPreferences/Sources/TelepathSettings.swift`, `submodules/SettingsUI/Sources/TelepathSettingsController.swift` |
+| строки | `submodules/TelegramPresentationData/Sources/TelepathStrings.swift` |
+| редактор темы | `submodules/SettingsUI/Sources/Themes/AdvancedThemeEditorController.swift` |
+| конфигурация сборки | `build-system/telepath-configuration.json` |
+| кэш ci | `build-system/Make/TelepathCache.py` |
 
-# Advanced Compilation Guide
+правки telepath в коде telegram помечены комментарием `Telepath:`. так их проще найти при обновлении с апстрима.
 
-## Xcode
+`CLAUDE.md`, `AGENTS.md` и `docs/` пришли из апстрима и описывают устройство кода telegram.
 
-1. Copy and edit `build-system/appstore-configuration.json`.
-2. Copy `build-system/fake-codesigning`. Create and download provisioning profiles, using the `profiles` folder as a reference for the entitlements.
-3. Generate an Xcode project:
-```
-python3 build-system/Make/Make.py \
-    --cacheDir="$HOME/telegram-bazel-cache" \
-    generateProject \
-    --configurationPath=configuration_from_step_1.json \
-    --codesigningInformationPath=directory_from_step_2
-```
+## лицензия
 
-## IPA
-
-1. Repeat the steps from the previous section. Use distribution provisioning profiles.
-2. Run:
-```
-python3 build-system/Make/Make.py \
-    --cacheDir="$HOME/telegram-bazel-cache" \
-    build \
-    --configurationPath=...see previous section... \
-    --codesigningInformationPath=...see previous section... \
-    --buildNumber=100001 \
-    --configuration=release_arm64
-```
-
-# FAQ
-
-## Xcode is stuck at "build-request.json not updated yet"
-
-Occasionally, you might observe the following message in your build log:
-```
-"/Users/xxx/Library/Developer/Xcode/DerivedData/Telegram-xxx/Build/Intermediates.noindex/XCBuildData/xxx.xcbuilddata/build-request.json" not updated yet, waiting...
-```
-
-Should this occur, simply cancel the ongoing build and initiate a new one.
-
-## Telegram_xcodeproj: no such package 
-
-Following a system restart, the auto-generated Xcode project might encounter a build failure accompanied by this error:
-```
-ERROR: Skipping '@rules_xcodeproj_generated//generator/Telegram/Telegram_xcodeproj:Telegram_xcodeproj': no such package '@rules_xcodeproj_generated//generator/Telegram/Telegram_xcodeproj': BUILD file not found in directory 'generator/Telegram/Telegram_xcodeproj' of external repository @rules_xcodeproj_generated. Add a BUILD file to a directory to mark it as a package.
-```
-
-If you encounter this issue, re-run the project generation steps in the README.
-
-
-# Tips
-
-## Codesigning is not required for simulator-only builds
-
-Add `--disableProvisioningProfiles`:
-```
-python3 build-system/Make/Make.py \
-    --cacheDir="$HOME/telegram-bazel-cache" \
-    generateProject \
-    --configurationPath=path-to-configuration.json \
-    --codesigningInformationPath=path-to-provisioning-data \
-    --disableProvisioningProfiles
-```
-
-## Versions
-
-Each release is built using a specific Xcode version (see `versions.json`). The helper script checks the versions of the installed software and reports an error if they don't match the ones specified in `versions.json`. It is possible to bypass these checks:
-
-```
-python3 build-system/Make/Make.py --overrideXcodeVersion build ... # Don't check the version of Xcode
-```
+GPL v2, как у telegram-ios.
