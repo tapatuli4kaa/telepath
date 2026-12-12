@@ -124,6 +124,21 @@ jobs:
             IPA=$(find -L bazel-out -path '*/bin/Telegram/Telegram.ipa' -type f 2>/dev/null | head -1)
           fi
           cp "$IPA" "$GITHUB_WORKSPACE/out/Telepath.ipa"
+          if [ "$CONFIGURATION" = debug_arm64 ]; then
+            # a debug build carries its debug info inside the binaries (~700 MB); strip it from the finished ipa.
+            # this breaks the signature, which sideloading replaces anyway, and leaves the bazel cache untouched.
+            STRIP_DIR=$(mktemp -d)
+            (cd "$STRIP_DIR" && unzip -q "$GITHUB_WORKSPACE/out/Telepath.ipa")
+            find "$STRIP_DIR/Payload" -type f -perm +111 | while read -r f; do
+              if file "$f" | grep -q "Mach-O"; then
+                xcrun strip -S -x "$f" 2>/dev/null || true
+              fi
+            done
+            find "$STRIP_DIR/Payload" -name "*.dSYM" -prune -exec rm -rf {} +
+            rm "$GITHUB_WORKSPACE/out/Telepath.ipa"
+            (cd "$STRIP_DIR" && zip -qry -9 "$GITHUB_WORKSPACE/out/Telepath.ipa" Payload)
+            rm -rf "$STRIP_DIR"
+          fi
           ls -la "$GITHUB_WORKSPACE/out"
 
       - uses: actions/upload-artifact@v4
