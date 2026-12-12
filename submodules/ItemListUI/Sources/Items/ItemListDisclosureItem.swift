@@ -65,6 +65,7 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
     let labelStyle: ItemListDisclosureLabelStyle
     let additionalDetailLabel: String?
     let additionalDetailLabelColor: ItemListDisclosureItemDetailLabelColor
+    let additionalDetailLabelMaximumNumberOfLines: Int
     public let sectionId: ItemListSectionId
     let style: ItemListStyle
     let disclosureStyle: ItemListDisclosureStyle
@@ -93,6 +94,7 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
         labelStyle: ItemListDisclosureLabelStyle = .text,
         additionalDetailLabel: String? = nil,
         additionalDetailLabelColor: ItemListDisclosureItemDetailLabelColor = .generic,
+        additionalDetailLabelMaximumNumberOfLines: Int = 1,
         sectionId: ItemListSectionId,
         style: ItemListStyle,
         disclosureStyle: ItemListDisclosureStyle = .arrow,
@@ -120,6 +122,7 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
         self.attributedLabel = attributedLabel
         self.additionalDetailLabel = additionalDetailLabel
         self.additionalDetailLabelColor = additionalDetailLabelColor
+        self.additionalDetailLabelMaximumNumberOfLines = additionalDetailLabelMaximumNumberOfLines
         self.sectionId = sectionId
         self.style = style
         self.disclosureStyle = disclosureStyle
@@ -429,6 +432,9 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
             switch item.labelStyle {
             case .badge, .semitransparentBadge:
                 additionalTextRightInset += 44.0
+            case let .image(_, size):
+                // keep the title and detail text clear of the image on the right
+                additionalTextRightInset += size.width + 8.0
             default:
                 break
             }
@@ -513,7 +519,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                 case .destructive:
                     additionalDetailColor = item.presentationData.theme.list.itemDestructiveColor
                 }
-                additionalDetailLabelInfo = makeAdditionalDetailLabelLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: additionalDetailLabel, font: detailFont, textColor: additionalDetailColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - detailRightInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+                additionalDetailLabelInfo = makeAdditionalDetailLabelLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: additionalDetailLabel, font: detailFont, textColor: additionalDetailColor), backgroundColor: nil, maximumNumberOfLines: item.additionalDetailLabelMaximumNumberOfLines, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - detailRightInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
             }
             
             let verticalInset: CGFloat

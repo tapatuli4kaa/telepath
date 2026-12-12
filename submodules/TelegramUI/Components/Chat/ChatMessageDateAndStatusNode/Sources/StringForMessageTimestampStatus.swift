@@ -238,11 +238,6 @@ public func stringForMessageTimestampStatus(
         dateText = strings.Message_ImportedDateFormat(dateStringForDay(strings: strings, dateTimeFormat: dateTimeFormat, timestamp: forwardInfo.date), stringForMessageTimestamp(timestamp: forwardInfo.date, dateTimeFormat: dateTimeFormat), dateText).string
     }
     
-    // Telepath: when the original of a forwarded message was written, beside the message's own time.
-    if TelepathSettings.showForwardDates, !displayFullDate, format != .minimal, message.scheduleTime == nil, !associatedData.isForwardOptionsPreview, let forwardInfo = message.forwardInfo, !forwardInfo.flags.contains(.isImported), forwardInfo.date > 0 {
-        dateText = "↪ \(TelepathSettings.dateString(forwardInfo.date, withTime: true, withSeconds: TelepathSettings.showMessageSeconds)) · \(dateText)"
-    }
-    
     var authorTitle = messageTimestampStatusAuthorTitle(context: context, message: message, strings: strings, nameDisplayOrder: nameDisplayOrder)
     if (Namespaces.Message.allEphemeral.contains(message.id.namespace) || Namespaces.Message.allWelcomeMessages.contains(message.id.namespace)), let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
         authorTitle = nil

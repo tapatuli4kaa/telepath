@@ -15,6 +15,7 @@ import ItemListPeerActionItem
 import InviteLinksUI
 import UndoUI
 import SendInviteLinkScreen
+import TelegramStringFormatting
 
 private final class ChannelMembersControllerArguments {
     let context: AccountContext
@@ -305,7 +306,7 @@ private enum ChannelMembersEntry: ItemListNodeEntry {
                     text = .text(strings.Bot_GenericBotStatus, .secondary)
                 } else if TelepathSettings.showJoinDates, case let .member(_, invitedAt, _, _, _, _) = participant.participant, invitedAt > 0 {
                     // Telepath: when the subscriber joined, instead of the presence line.
-                    text = .text("вступил(а) \(TelepathSettings.dateString(invitedAt, withTime: true))", .secondary)
+                    text = .text(TelepathStrings(strings).joined(stringForMediumCompactDate(timestamp: invitedAt, strings: strings, dateTimeFormat: dateTimeFormat)), .secondary)
                 } else {
                     text = .presence
                 }

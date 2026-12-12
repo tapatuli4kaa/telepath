@@ -474,7 +474,7 @@ private func themeSettingsControllerEntries(
         entries.append(.chatTheme(presentationData.theme, strings.Settings_ChatThemes))
         entries.append(.wallpaper(presentationData.theme, strings.Settings_ChatBackground))
     }
-    entries.append(.telepathThemeEditor(presentationData.theme, "Редактор темы (все цвета)"))
+    entries.append(.telepathThemeEditor(presentationData.theme, TelepathStrings(presentationData.strings).themeEditorOpen))
     
     let colors: PeerNameColors.Colors
     switch nameColor {

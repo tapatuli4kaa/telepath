@@ -3,60 +3,80 @@ import TelegramCore
 
 /// Telepath client options. They live in the app's own user defaults: every reader is in the main app, and a missing
 /// value reads as the default, so nothing has to be migrated or synced.
+///
+/// Values are read on hot paths (every message and member cell layout), so each one is read from user defaults once
+/// and then served from memory; setters update both.
 public enum TelepathSettings {
-    private static let showPeerIdsKey = "telepath.showPeerIds"
-    private static let showMessageSecondsKey = "telepath.showMessageSeconds"
-    private static let showJoinDatesKey = "telepath.showJoinDates"
-    private static let showForwardDatesKey = "telepath.showForwardDates"
-
-    private static func bool(_ key: String, defaultValue: Bool) -> Bool {
-        if let value = UserDefaults.standard.object(forKey: key) as? Bool {
-            return value
-        }
-        return defaultValue
+    private struct Key {
+        let name: String
+        let defaultValue: Bool
     }
 
-    private static func store(_ value: Bool, _ key: String) {
-        UserDefaults.standard.set(value, forKey: key)
+    private static let showPeerIdsKey = Key(name: "telepath.showPeerIds", defaultValue: true)
+    private static let showMessageSecondsKey = Key(name: "telepath.showMessageSeconds", defaultValue: false)
+    private static let showJoinDatesKey = Key(name: "telepath.showJoinDates", defaultValue: true)
+    private static let showForwardDatesKey = Key(name: "telepath.showForwardDates", defaultValue: true)
+
+    private static let lock = NSLock()
+    private static var cache: [String: Bool] = [:]
+
+    private static func value(_ key: Key) -> Bool {
+        lock.lock()
+        defer {
+            lock.unlock()
+        }
+        if let value = cache[key.name] {
+            return value
+        }
+        let value = (UserDefaults.standard.object(forKey: key.name) as? Bool) ?? key.defaultValue
+        cache[key.name] = value
+        return value
+    }
+
+    private static func setValue(_ value: Bool, _ key: Key) {
+        lock.lock()
+        cache[key.name] = value
+        lock.unlock()
+        UserDefaults.standard.set(value, forKey: key.name)
     }
 
     /// IDs of users, bots, groups and channels in their profiles.
     public static var showPeerIds: Bool {
         get {
-            return bool(showPeerIdsKey, defaultValue: true)
+            return value(showPeerIdsKey)
         }
         set {
-            store(newValue, showPeerIdsKey)
+            setValue(newValue, showPeerIdsKey)
         }
     }
 
     /// Seconds in the time of every message.
     public static var showMessageSeconds: Bool {
         get {
-            return bool(showMessageSecondsKey, defaultValue: false)
+            return value(showMessageSecondsKey)
         }
         set {
-            store(newValue, showMessageSecondsKey)
+            setValue(newValue, showMessageSecondsKey)
         }
     }
 
     /// The date a member joined, in the member lists of groups and channels.
     public static var showJoinDates: Bool {
         get {
-            return bool(showJoinDatesKey, defaultValue: true)
+            return value(showJoinDatesKey)
         }
         set {
-            store(newValue, showJoinDatesKey)
+            setValue(newValue, showJoinDatesKey)
         }
     }
 
-    /// The date a forwarded message was originally written, next to its own time.
+    /// When the original of a forwarded message was written, as a row of the message's context menu.
     public static var showForwardDates: Bool {
         get {
-            return bool(showForwardDatesKey, defaultValue: true)
+            return value(showForwardDatesKey)
         }
         set {
-            store(newValue, showForwardDatesKey)
+            setValue(newValue, showForwardDatesKey)
         }
     }
 
@@ -71,16 +91,5 @@ public enum TelepathSettings {
         } else {
             return "\(value)"
         }
-    }
-
-    public static func dateString(_ timestamp: Int32, withTime: Bool, withSeconds: Bool = false) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale.current
-        if withTime {
-            formatter.dateFormat = withSeconds ? "dd.MM.yyyy HH:mm:ss" : "dd.MM.yyyy HH:mm"
-        } else {
-            formatter.dateFormat = "dd.MM.yyyy"
-        }
-        return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
     }
 }

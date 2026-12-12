@@ -10,6 +10,7 @@ import TelegramCore
 import ItemListUI
 import PeerInfoData
 import TelegramUIPreferences
+import TelegramStringFormatting
 
 enum PeerInfoScreenMemberItemAction {
     case open
@@ -208,7 +209,7 @@ private final class PeerInfoScreenMemberItemNode: PeerInfoScreenItemNode {
             itemHeight = .peerList
             // Telepath: when the member joined, instead of the presence line.
             if TelepathSettings.showJoinDates, case let .channelMember(participant, _) = item.member, case let .member(_, invitedAt, _, _, _, _) = participant.participant, invitedAt > 0 {
-                itemText = .text("вступил(а) \(TelepathSettings.dateString(invitedAt, withTime: true))", .secondary)
+                itemText = .text(TelepathStrings(presentationData.strings).joined(stringForMediumCompactDate(timestamp: invitedAt, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat)), .secondary)
             } else {
                 itemText = .presence
             }

@@ -977,13 +977,11 @@ func infoItems(
         }
     }
     
-    // Telepath: the peer's ID, copied on tap.
+    // Telepath: the peer's ID; a long press offers to copy it.
     if TelepathSettings.showPeerIds, let peer = data.peer {
         let idText = TelepathSettings.displayId(peer.id)
-        items[.telepathId]!.append(PeerInfoScreenLabeledValueItem(id: 990001, label: "ID · нажмите, чтобы скопировать", text: idText, textColor: .primary, action: { _, _ in
-            UIPasteboard.general.string = idText
-        }, longTapAction: { _ in
-            UIPasteboard.general.string = idText
+        items[.telepathId]!.append(PeerInfoScreenLabeledValueItem(id: 990001, label: "ID", text: idText, textColor: .primary, action: nil, longTapAction: { sourceNode in
+            interaction.openPeerInfoContextMenu(.peerId(idText), sourceNode, nil)
         }, requestLayout: { animated in
             interaction.requestLayout(animated)
         }))

@@ -32,6 +32,7 @@ enum AdvancedThemeValueKind: Equatable {
 }
 
 private let advancedThemeChoiceSets: [[String]] = [["black", "white"], ["light", "dark"]]
+private let advancedThemeHexDigits = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
 
 func advancedThemeValueKind(_ value: String) -> AdvancedThemeValueKind {
     let lowercased = value.lowercased()
@@ -47,8 +48,7 @@ func advancedThemeValueKind(_ value: String) -> AdvancedThemeValueKind {
         }
     }
     if value.count == 6 || value.count == 8 {
-        let hexDigits = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
-        if value.unicodeScalars.allSatisfy({ hexDigits.contains($0) }) {
+        if value.unicodeScalars.allSatisfy({ advancedThemeHexDigits.contains($0) }) {
             return .color
         }
     }
@@ -145,7 +145,9 @@ func renderAdvancedThemeLines(_ lines: [AdvancedThemeLine]) -> String {
     return result
 }
 
-// MARK: - Russian labels
+// MARK: - Labels
+
+// Russian names of theme keys. English names are the keys themselves, split into words.
 
 private let advancedThemeGroupTitles: [String: String] = [
     "intro": "Экран приветствия",
@@ -461,12 +463,25 @@ private let advancedThemeWords: [String: String] = [
     "fill": "заливка"
 ]
 
-private func advancedThemeHumanize(_ key: String) -> String {
-    if let word = advancedThemeWords[key] {
+private let advancedThemeGroupTitlesEnglish: [String: String] = [
+    "intro": "Intro Screen",
+    "passcode": "Passcode",
+    "root": "Basics: Navigation Bar, Tab Bar, Search",
+    "list": "Lists and Settings",
+    "chatList": "Chat List",
+    "chat": "Chat",
+    "actionSheet": "Action Sheets",
+    "contextMenu": "Context Menu",
+    "notification": "In-App Notifications",
+    "chart": "Statistics Charts"
+]
+
+private func advancedThemeHumanize(_ key: String, russian: Bool) -> String {
+    if russian, let word = advancedThemeWords[key] {
         return word
     }
     if let index = Int(key) {
-        return "цвет \(index + 1)"
+        return russian ? "цвет \(index + 1)" : "color \(index + 1)"
     }
     var words: [String] = []
     var current = ""
@@ -492,66 +507,81 @@ private func advancedThemeCapitalized(_ string: String) -> String {
     return String(first).uppercased() + string.dropFirst()
 }
 
-func advancedThemeFieldTitle(path: [String]) -> String {
+private func advancedThemeGroupTitle(_ group: String, russian: Bool) -> String {
+    if let title = (russian ? advancedThemeGroupTitles : advancedThemeGroupTitlesEnglish)[group] {
+        return title
+    }
+    return advancedThemeCapitalized(advancedThemeHumanize(group, russian: russian))
+}
+
+private func advancedThemeFieldTitle(path: [String], russian: Bool) -> String {
     guard let last = path.last else {
         return ""
     }
     if Int(last) != nil, path.count >= 2 {
-        return advancedThemeCapitalized(advancedThemeHumanize(path[path.count - 2]) + ", " + advancedThemeHumanize(last))
+        return advancedThemeCapitalized(advancedThemeHumanize(path[path.count - 2], russian: russian) + ", " + advancedThemeHumanize(last, russian: russian))
     }
-    return advancedThemeCapitalized(advancedThemeHumanize(last))
+    return advancedThemeCapitalized(advancedThemeHumanize(last, russian: russian))
 }
 
-func advancedThemeSectionTitle(path: [String]) -> String {
+private func advancedThemeSectionTitle(path: [String], russian: Bool) -> String {
     var components = Array(path.dropLast())
     if let last = path.last, Int(last) != nil, !components.isEmpty {
         components.removeLast()
     }
     if components.count <= 1 {
-        let group = components.first ?? ""
-        return advancedThemeGroupTitles[group] ?? advancedThemeCapitalized(advancedThemeHumanize(group))
+        return advancedThemeGroupTitle(components.first ?? "", russian: russian)
     }
-    return components.dropFirst().map { advancedThemeCapitalized(advancedThemeHumanize($0)) }.joined(separator: " › ")
-}
-
-private func advancedThemeGroupTitle(_ group: String) -> String {
-    return advancedThemeGroupTitles[group] ?? advancedThemeCapitalized(advancedThemeHumanize(group))
+    return components.dropFirst().map { advancedThemeCapitalized(advancedThemeHumanize($0, russian: russian)) }.joined(separator: " › ")
 }
 
 // MARK: - Model
 
+/// The values under `defaultWallpaper`, by path, to tell whether an edit touched the wallpaper.
+private func advancedThemeWallpaperValues(_ lines: [AdvancedThemeLine]) -> [String: String] {
+    var result: [String: String] = [:]
+    for line in lines where line.path.contains("defaultWallpaper") {
+        result[line.path.joined(separator: ".")] = line.value ?? ""
+    }
+    return result
+}
+
 private final class AdvancedThemeEditorModel {
-    let context: AccountContext
     let baseTheme: PresentationTheme
     private let initialLines: [AdvancedThemeLine]
+    private let initialWallpaperValues: [String: String]
     private(set) var lines: [AdvancedThemeLine]
     private(set) var theme: PresentationTheme
+    /// Bumped only when the theme itself changes, so the preview is rebuilt only then.
+    private(set) var themeVersion: Int = 0
+    /// Derived from `lines`; recomputed when they change, not on every list rebuild.
+    private(set) var groups: [(String, Int)] = []
+    private(set) var palette: [(String, Int)] = []
     private var undoStack: [[AdvancedThemeLine]] = []
     private var versionValue: Int = 0
     let version = ValuePromise<Int>(0, ignoreRepeated: true)
     var searchQuery: String = ""
     var onThemeUpdated: ((PresentationTheme) -> Void)?
-    var pickerDelegate: AnyObject?
+    /// The colour picker on screen, so that a second tap cannot open another one over it.
+    weak var activePicker: UIViewController?
     private var pendingApply: DispatchWorkItem?
+    private var pendingValue: (value: String, indices: [Int])?
 
-    init?(context: AccountContext, theme: PresentationTheme) {
+    init?(theme: PresentationTheme) {
         guard let text = encodePresentationTheme(theme) else {
             return nil
         }
-        self.context = context
         self.baseTheme = theme
         let lines = parseAdvancedThemeLines(text)
         self.initialLines = lines
+        self.initialWallpaperValues = advancedThemeWallpaperValues(lines)
         self.lines = lines
         self.theme = theme
+        self.updateDerived()
     }
 
     var canUndo: Bool {
         return !self.undoStack.isEmpty
-    }
-
-    var hasChanges: Bool {
-        return self.lines != self.initialLines
     }
 
     var text: String {
@@ -563,8 +593,8 @@ private final class AdvancedThemeEditorModel {
         self.version.set(self.versionValue)
     }
 
-    func pushUndo() {
-        self.undoStack.append(self.lines)
+    func pushUndo(_ lines: [AdvancedThemeLine]) {
+        self.undoStack.append(lines)
         if self.undoStack.count > 100 {
             self.undoStack.removeFirst()
         }
@@ -576,69 +606,76 @@ private final class AdvancedThemeEditorModel {
         guard let data = text.data(using: .utf8), let decoded = makePresentationTheme(data: data) else {
             return false
         }
-        let wallpaperChanged = zip(lines, self.initialLines).contains(where: { $0.0.path.contains("defaultWallpaper") && $0.0.value != $0.1.value }) || lines.count != self.initialLines.count
-        let updatedTheme: PresentationTheme
-        if wallpaperChanged {
-            updatedTheme = decoded.withUpdated(name: nil, defaultWallpaper: decoded.chat.defaultWallpaper)
-        } else {
-            updatedTheme = decoded.withUpdated(name: nil, defaultWallpaper: self.baseTheme.chat.defaultWallpaper)
-        }
+        let wallpaperChanged = advancedThemeWallpaperValues(lines) != self.initialWallpaperValues
+        let updatedTheme = decoded.withUpdated(name: nil, defaultWallpaper: wallpaperChanged ? decoded.chat.defaultWallpaper : self.baseTheme.chat.defaultWallpaper)
         if recordUndo {
-            self.pushUndo()
+            self.pushUndo(self.lines)
         }
         self.lines = lines
         self.theme = updatedTheme
+        self.themeVersion += 1
+        self.updateDerived()
         self.onThemeUpdated?(updatedTheme)
         self.bump()
         return true
     }
 
+    /// Sets `value` at every line of `indices` in one change.
     @discardableResult
-    func setValue(_ value: String, at index: Int, recordUndo: Bool) -> Bool {
-        self.pendingApply?.cancel()
-        self.pendingApply = nil
-        guard index >= 0 && index < self.lines.count else {
-            return false
-        }
+    func setValue(_ value: String, at indices: [Int]) -> Bool {
+        self.cancelPending()
         var lines = self.lines
-        lines[index].value = value
-        return self.apply(lines: lines, recordUndo: recordUndo)
+        for index in indices {
+            guard index >= 0 && index < lines.count else {
+                return false
+            }
+            lines[index].value = value
+        }
+        return self.apply(lines: lines, recordUndo: false)
     }
 
-    func setValueDeferred(_ value: String, at index: Int) {
+    /// For a picker drag: coalesces rapid changes into one apply shortly after the last.
+    func setValueDeferred(_ value: String, at indices: [Int]) {
         self.pendingApply?.cancel()
+        self.pendingValue = (value, indices)
         let item = DispatchWorkItem { [weak self] in
-            guard let self else {
-                return
-            }
-            self.pendingApply = nil
-            self.applyDeferred(value, at: index)
+            self?.flushPending()
         }
         self.pendingApply = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: item)
     }
 
-    private func applyDeferred(_ value: String, at index: Int) {
-        guard index >= 0 && index < self.lines.count else {
-            return
+    /// Applies a deferred change now, if one is waiting.
+    func flushPending() {
+        self.pendingApply?.cancel()
+        self.pendingApply = nil
+        if let pending = self.pendingValue {
+            self.pendingValue = nil
+            self.setValue(pending.value, at: pending.indices)
         }
-        var lines = self.lines
-        lines[index].value = value
-        self.apply(lines: lines, recordUndo: false)
     }
 
-    func replaceColorEverywhere(_ oldValue: String, with newValue: String, recordUndo: Bool) -> Bool {
-        var lines = self.lines
-        let comparable = oldValue.lowercased()
-        for i in 0 ..< lines.count {
-            if let value = lines[i].value, value.lowercased() == comparable {
-                lines[i].value = newValue
-            }
+    private func cancelPending() {
+        self.pendingApply?.cancel()
+        self.pendingApply = nil
+        self.pendingValue = nil
+    }
+
+    func value(at index: Int) -> String? {
+        guard index >= 0 && index < self.lines.count else {
+            return nil
         }
-        return self.apply(lines: lines, recordUndo: recordUndo)
+        return self.lines[index].value
+    }
+
+    /// The lines that hold the colour `value` now.
+    func indices(ofColor value: String) -> [Int] {
+        let comparable = value.lowercased()
+        return self.lines.indices.filter { self.lines[$0].value?.lowercased() == comparable }
     }
 
     func undo() {
+        self.cancelPending()
         guard let previous = self.undoStack.popLast() else {
             return
         }
@@ -646,6 +683,7 @@ private final class AdvancedThemeEditorModel {
     }
 
     func reset() {
+        self.cancelPending()
         self.apply(lines: self.initialLines, recordUndo: true)
     }
 
@@ -654,6 +692,7 @@ private final class AdvancedThemeEditorModel {
         if lines.isEmpty {
             return false
         }
+        self.cancelPending()
         return self.apply(lines: lines, recordUndo: true)
     }
 
@@ -661,51 +700,51 @@ private final class AdvancedThemeEditorModel {
         self.bump()
     }
 
-    var groups: [(String, Int)] {
-        var counts: [String: Int] = [:]
-        var order: [String] = []
+    private func updateDerived() {
+        var groupCounts: [String: Int] = [:]
+        var groupOrder: [String] = []
+        var paletteCounts: [String: Int] = [:]
+        var paletteOrder: [String] = []
         for line in self.lines {
-            guard let value = line.value, line.path.count > 1, let group = line.path.first else {
+            guard let value = line.value else {
                 continue
             }
-            if case .other = advancedThemeValueKind(value) {
+            let kind = advancedThemeValueKind(value)
+            if case .other = kind {
                 continue
             }
-            if counts[group] == nil {
-                order.append(group)
+            if line.path.count > 1, let group = line.path.first {
+                if groupCounts[group] == nil {
+                    groupOrder.append(group)
+                }
+                groupCounts[group, default: 0] += 1
             }
-            counts[group, default: 0] += 1
+            if case .color = kind {
+                let key = value.lowercased()
+                if key != "clear" {
+                    if paletteCounts[key] == nil {
+                        paletteOrder.append(key)
+                    }
+                    paletteCounts[key, default: 0] += 1
+                }
+            }
         }
-        let sorted = order.sorted { lhs, rhs in
+        let sortedGroups = groupOrder.sorted { lhs, rhs in
             let lhsIndex = advancedThemeGroupOrder.firstIndex(of: lhs) ?? Int.max
             let rhsIndex = advancedThemeGroupOrder.firstIndex(of: rhs) ?? Int.max
             return lhsIndex < rhsIndex
         }
-        return sorted.map { ($0, counts[$0] ?? 0) }
-    }
+        self.groups = sortedGroups.map { ($0, groupCounts[$0] ?? 0) }
 
-    var palette: [(String, Int)] {
-        var counts: [String: Int] = [:]
-        var order: [String] = []
-        for line in self.lines {
-            guard let value = line.value, case .color = advancedThemeValueKind(value), value.lowercased() != "clear" else {
-                continue
-            }
-            let key = value.lowercased()
-            if counts[key] == nil {
-                order.append(key)
-            }
-            counts[key, default: 0] += 1
-        }
-        let sorted = order.enumerated().sorted { lhs, rhs in
-            let lhsCount = counts[lhs.element] ?? 0
-            let rhsCount = counts[rhs.element] ?? 0
+        let sortedPalette = paletteOrder.enumerated().sorted { lhs, rhs in
+            let lhsCount = paletteCounts[lhs.element] ?? 0
+            let rhsCount = paletteCounts[rhs.element] ?? 0
             if lhsCount != rhsCount {
                 return lhsCount > rhsCount
             }
             return lhs.offset < rhs.offset
         }
-        return sorted.prefix(40).map { ($0.element, counts[$0.element] ?? 0) }
+        self.palette = sortedPalette.prefix(40).map { ($0.element, paletteCounts[$0.element] ?? 0) }
     }
 
     func valueIndex(forTopLevelKey key: String) -> Int? {
@@ -791,8 +830,8 @@ private enum AdvancedThemeEditorEntryKind: Equatable {
     case color(Int, String, String, String)
     case toggle(Int, String, Bool)
     case choice(Int, String, String)
-    case search(String)
-    case palette(String, Int)
+    case search(String, String)
+    case palette(String, String)
 
     static func ==(lhs: AdvancedThemeEditorEntryKind, rhs: AdvancedThemeEditorEntryKind) -> Bool {
         switch lhs {
@@ -836,13 +875,13 @@ private enum AdvancedThemeEditorEntryKind: Equatable {
                 return true
             }
             return false
-        case let .search(lhsQuery):
-            if case let .search(rhsQuery) = rhs, lhsQuery == rhsQuery {
+        case let .search(lhsQuery, lhsPlaceholder):
+            if case let .search(rhsQuery, rhsPlaceholder) = rhs, lhsQuery == rhsQuery, lhsPlaceholder == rhsPlaceholder {
                 return true
             }
             return false
-        case let .palette(lhsValue, lhsCount):
-            if case let .palette(rhsValue, rhsCount) = rhs, lhsValue == rhsValue, lhsCount == rhsCount {
+        case let .palette(lhsValue, lhsDetail):
+            if case let .palette(rhsValue, rhsDetail) = rhs, lhsValue == rhsValue, lhsDetail == rhsDetail {
                 return true
             }
             return false
@@ -873,9 +912,10 @@ private struct AdvancedThemeEditorEntry: ItemListNodeEntry {
         case let .preview(theme, _):
             let fullPresentationData = arguments.context.sharedContext.currentPresentationData.with { $0 }
             let strings = fullPresentationData.strings
+            let telepathStrings = TelepathStrings(strings)
             return ThemeSettingsChatPreviewItem(context: arguments.context, systemStyle: .glass, theme: fullPresentationData.theme, componentTheme: theme, strings: strings, sectionId: self.section, fontSize: fullPresentationData.chatFontSize, chatBubbleCorners: fullPresentationData.chatBubbleCorners, wallpaper: theme.chat.defaultWallpaper, dateTimeFormat: fullPresentationData.dateTimeFormat, nameDisplayOrder: fullPresentationData.nameDisplayOrder, messageItems: [
-                ChatPreviewMessageItem(outgoing: false, reply: ("Telepath", "Как тебе новая тема?"), text: "Каждый цвет здесь можно поменять 🎨", nameColor: .preset(.blue), backgroundEmojiId: nil),
-                ChatPreviewMessageItem(outgoing: true, reply: nil, text: "Выглядит отлично!", nameColor: .preset(.blue), backgroundEmojiId: nil)
+                ChatPreviewMessageItem(outgoing: false, reply: ("Telepath", telepathStrings.themeEditorPreviewReplyText), text: telepathStrings.themeEditorPreviewIncoming, nameColor: .preset(.blue), backgroundEmojiId: nil),
+                ChatPreviewMessageItem(outgoing: true, reply: nil, text: telepathStrings.themeEditorPreviewOutgoing, nameColor: .preset(.blue), backgroundEmojiId: nil)
             ])
         case let .header(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
@@ -892,7 +932,7 @@ private struct AdvancedThemeEditorEntry: ItemListNodeEntry {
         case let .color(index, title, detail, value):
             let color = advancedThemeColor(value) ?? UIColor.clear
             let swatch = advancedThemeSwatchImage(color, borderColor: presentationData.theme.list.itemPlainSeparatorColor) ?? UIImage()
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", labelStyle: .image(image: swatch, size: CGSize(width: 28.0, height: 28.0)), additionalDetailLabel: detail, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", labelStyle: .image(image: swatch, size: CGSize(width: 28.0, height: 28.0)), additionalDetailLabel: detail, additionalDetailLabelMaximumNumberOfLines: 3, sectionId: self.section, style: .blocks, action: {
                 arguments.editColor(index)
             })
         case let .toggle(index, title, value):
@@ -903,24 +943,25 @@ private struct AdvancedThemeEditorEntry: ItemListNodeEntry {
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: value, sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
                 arguments.cycleChoice(index)
             })
-        case let .search(query):
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(), text: query, placeholder: "Поиск: «фон», «пузырь», «bubble», «007aff»…", type: .regular(capitalization: false, autocorrection: false), clearType: .always, sectionId: self.section, textUpdated: { value in
+        case let .search(query, placeholder):
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(), text: query, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), clearType: .always, sectionId: self.section, textUpdated: { value in
                 arguments.updateSearch(value)
             }, action: {})
-        case let .palette(value, count):
+        case let .palette(value, detail):
             let color = advancedThemeColor(value) ?? UIColor.clear
             let swatch = advancedThemeSwatchImage(color, borderColor: presentationData.theme.list.itemPlainSeparatorColor) ?? UIImage()
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "#\(value)", label: "", labelStyle: .image(image: swatch, size: CGSize(width: 28.0, height: 28.0)), additionalDetailLabel: "используется: \(count)", sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "#\(value)", label: "", labelStyle: .image(image: swatch, size: CGSize(width: 28.0, height: 28.0)), additionalDetailLabel: detail, sectionId: self.section, style: .blocks, action: {
                 arguments.editPaletteColor(value)
             })
         }
     }
 }
 
-private func advancedThemeFieldEntries(model: AdvancedThemeEditorModel, filter: (AdvancedThemeLine) -> Bool, firstSectionId: Int32, limit: Int, showPath: Bool) -> [AdvancedThemeEditorEntry] {
+private func advancedThemeFieldEntries(model: AdvancedThemeEditorModel, strings: TelepathStrings, filter: (AdvancedThemeLine) -> Bool, firstSectionId: Int32, limit: Int, showPath: Bool) -> [AdvancedThemeEditorEntry] {
     // Entries must be strictly ascending by stable id: a header takes the even id before its first
     // row, a row the odd id of its line, so both stay stable while values change.
     let baseId = 100000
+    let russian = strings.isRussian
     var entries: [AdvancedThemeEditorEntry] = []
     var sectionId = firstSectionId - 1
     var currentSectionTitle: String?
@@ -937,35 +978,21 @@ private func advancedThemeFieldEntries(model: AdvancedThemeEditorModel, filter: 
             break
         }
         count += 1
-        let sectionTitle = advancedThemeSectionTitle(path: line.path)
+        let sectionTitle = advancedThemeSectionTitle(path: line.path, russian: russian)
         if sectionTitle != currentSectionTitle {
             currentSectionTitle = sectionTitle
             sectionId += 1
             entries.append(AdvancedThemeEditorEntry(stableId: baseId + index * 2, sectionId: sectionId, kind: .header(sectionTitle.uppercased())))
         }
-        let title = advancedThemeFieldTitle(path: line.path)
-        let rawPath = line.path.joined(separator: ".")
+        let title = advancedThemeFieldTitle(path: line.path, russian: russian)
         switch kind {
         case .color:
-            let detail = showPath ? "#\(value) · \(rawPath)" : "#\(value) · \(line.path.dropFirst().joined(separator: "."))"
-            entries.append(AdvancedThemeEditorEntry(stableId: baseId + index * 2 + 1, sectionId: sectionId, kind: .color(index, title, detail, value)))
+            let key = showPath ? line.path.joined(separator: ".") : line.path.dropFirst().joined(separator: ".")
+            entries.append(AdvancedThemeEditorEntry(stableId: baseId + index * 2 + 1, sectionId: sectionId, kind: .color(index, title, "#\(value) · \(key)", value)))
         case .bool:
             entries.append(AdvancedThemeEditorEntry(stableId: baseId + index * 2 + 1, sectionId: sectionId, kind: .toggle(index, title, value.lowercased() == "true")))
         case .choice:
-            let display: String
-            switch value.lowercased() {
-            case "black":
-                display = "тёмный текст"
-            case "white":
-                display = "светлый текст"
-            case "light":
-                display = "светлая"
-            case "dark":
-                display = "тёмная"
-            default:
-                display = value
-            }
-            entries.append(AdvancedThemeEditorEntry(stableId: baseId + index * 2 + 1, sectionId: sectionId, kind: .choice(index, title, display)))
+            entries.append(AdvancedThemeEditorEntry(stableId: baseId + index * 2 + 1, sectionId: sectionId, kind: .choice(index, title, strings.themeEditorChoice(value))))
         case .other:
             break
         }
@@ -973,77 +1000,82 @@ private func advancedThemeFieldEntries(model: AdvancedThemeEditorModel, filter: 
     return entries
 }
 
-private func advancedThemeMainEntries(model: AdvancedThemeEditorModel) -> [AdvancedThemeEditorEntry] {
+private func advancedThemeMainEntries(model: AdvancedThemeEditorModel, strings: TelepathStrings) -> [AdvancedThemeEditorEntry] {
+    let russian = strings.isRussian
     var entries: [AdvancedThemeEditorEntry] = []
-    entries.append(AdvancedThemeEditorEntry(stableId: 0, sectionId: 0, kind: .preview(model.theme, 0)))
+    entries.append(AdvancedThemeEditorEntry(stableId: 0, sectionId: 0, kind: .preview(model.theme, model.themeVersion)))
 
-    entries.append(AdvancedThemeEditorEntry(stableId: 1, sectionId: 1, kind: .search(model.searchQuery)))
+    entries.append(AdvancedThemeEditorEntry(stableId: 1, sectionId: 1, kind: .search(model.searchQuery, strings.themeEditorSearchPlaceholder)))
 
     let query = model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     if !query.isEmpty {
         let normalizedQuery = query.hasPrefix("#") ? String(query.dropFirst()) : query
-        let results = advancedThemeFieldEntries(model: model, filter: { line in
-            let title = (advancedThemeSectionTitle(path: line.path) + " " + advancedThemeFieldTitle(path: line.path)).lowercased()
+        let results = advancedThemeFieldEntries(model: model, strings: strings, filter: { line in
+            // Both languages' names match, so "фон" and "background" both work.
+            let titles = [
+                advancedThemeSectionTitle(path: line.path, russian: russian) + " " + advancedThemeFieldTitle(path: line.path, russian: russian),
+                advancedThemeSectionTitle(path: line.path, russian: !russian) + " " + advancedThemeFieldTitle(path: line.path, russian: !russian)
+            ]
             let raw = line.path.joined(separator: ".").lowercased()
             let value = (line.value ?? "").lowercased()
-            return title.contains(normalizedQuery) || raw.contains(normalizedQuery) || value.hasPrefix(normalizedQuery)
+            return titles.contains(where: { $0.lowercased().contains(normalizedQuery) }) || raw.contains(normalizedQuery) || value.hasPrefix(normalizedQuery)
         }, firstSectionId: 2, limit: 150, showPath: true)
         if results.isEmpty {
-            entries.append(AdvancedThemeEditorEntry(stableId: 2, sectionId: 1, kind: .info("Ничего не найдено")))
+            entries.append(AdvancedThemeEditorEntry(stableId: 2, sectionId: 1, kind: .info(strings.themeEditorNothingFound)))
         } else {
             entries.append(contentsOf: results)
         }
         return entries
     }
 
-    entries.append(AdvancedThemeEditorEntry(stableId: 2, sectionId: 1, kind: .info("Все цвета приложения разложены по разделам ниже. Изменения сразу видны в превью сверху. Под каждым цветом указан его ключ — такой же, как в файле .tgios-theme.")))
+    entries.append(AdvancedThemeEditorEntry(stableId: 2, sectionId: 1, kind: .info(strings.themeEditorIntro)))
 
-    entries.append(AdvancedThemeEditorEntry(stableId: 10, sectionId: 2, kind: .header("РАЗДЕЛЫ")))
+    entries.append(AdvancedThemeEditorEntry(stableId: 10, sectionId: 2, kind: .header(strings.themeEditorSectionsHeader)))
     var stableId = 11
     for (group, count) in model.groups {
-        entries.append(AdvancedThemeEditorEntry(stableId: stableId, sectionId: 2, kind: .disclosure(advancedThemeGroupTitle(group), "\(count)", .openGroup(group))))
+        entries.append(AdvancedThemeEditorEntry(stableId: stableId, sectionId: 2, kind: .disclosure(advancedThemeGroupTitle(group, russian: russian), "\(count)", .openGroup(group))))
         stableId += 1
     }
 
     if let darkIndex = model.valueIndex(forTopLevelKey: "dark") {
-        entries.append(AdvancedThemeEditorEntry(stableId: 200, sectionId: 3, kind: .header("ОБЩЕЕ")))
+        entries.append(AdvancedThemeEditorEntry(stableId: 200, sectionId: 3, kind: .header(strings.themeEditorGeneralHeader)))
         let isDark = (model.lines[darkIndex].value ?? "").lowercased() == "true"
-        entries.append(AdvancedThemeEditorEntry(stableId: 201, sectionId: 3, kind: .toggle(darkIndex, "Тёмная тема (для системных элементов)", isDark)))
+        entries.append(AdvancedThemeEditorEntry(stableId: 201, sectionId: 3, kind: .toggle(darkIndex, strings.themeEditorDarkSystem, isDark)))
     }
 
-    entries.append(AdvancedThemeEditorEntry(stableId: 300, sectionId: 4, kind: .header("ИЗМЕНЕНИЯ")))
+    entries.append(AdvancedThemeEditorEntry(stableId: 300, sectionId: 4, kind: .header(strings.themeEditorChangesHeader)))
     if model.canUndo {
-        entries.append(AdvancedThemeEditorEntry(stableId: 301, sectionId: 4, kind: .action("Отменить последнее изменение", false, .undo)))
+        entries.append(AdvancedThemeEditorEntry(stableId: 301, sectionId: 4, kind: .action(strings.themeEditorUndo, false, .undo)))
     }
-    entries.append(AdvancedThemeEditorEntry(stableId: 302, sectionId: 4, kind: .action("Сбросить все изменения", true, .reset)))
+    entries.append(AdvancedThemeEditorEntry(stableId: 302, sectionId: 4, kind: .action(strings.themeEditorReset, true, .reset)))
 
-    entries.append(AdvancedThemeEditorEntry(stableId: 400, sectionId: 5, kind: .header("ФАЙЛ ТЕМЫ")))
-    entries.append(AdvancedThemeEditorEntry(stableId: 401, sectionId: 5, kind: .action("Импортировать .tgios-theme", false, .importFile)))
-    entries.append(AdvancedThemeEditorEntry(stableId: 402, sectionId: 5, kind: .action("Экспортировать файл…", false, .exportFile)))
-    entries.append(AdvancedThemeEditorEntry(stableId: 403, sectionId: 5, kind: .action("Отправить файл в «Избранное»", false, .sendToSavedMessages)))
+    entries.append(AdvancedThemeEditorEntry(stableId: 400, sectionId: 5, kind: .header(strings.themeEditorFileHeader)))
+    entries.append(AdvancedThemeEditorEntry(stableId: 401, sectionId: 5, kind: .action(strings.themeEditorImport, false, .importFile)))
+    entries.append(AdvancedThemeEditorEntry(stableId: 402, sectionId: 5, kind: .action(strings.themeEditorExport, false, .exportFile)))
+    entries.append(AdvancedThemeEditorEntry(stableId: 403, sectionId: 5, kind: .action(strings.themeEditorSendToSaved, false, .sendToSavedMessages)))
 
     let palette = model.palette
     if !palette.isEmpty {
-        entries.append(AdvancedThemeEditorEntry(stableId: 500, sectionId: 6, kind: .header("ПАЛИТРА: ЗАМЕНИТЬ ЦВЕТ ВЕЗДЕ")))
+        entries.append(AdvancedThemeEditorEntry(stableId: 500, sectionId: 6, kind: .header(strings.themeEditorPaletteHeader)))
         var paletteId = 501
         for (value, count) in palette {
-            entries.append(AdvancedThemeEditorEntry(stableId: paletteId, sectionId: 6, kind: .palette(value, count)))
+            entries.append(AdvancedThemeEditorEntry(stableId: paletteId, sectionId: 6, kind: .palette(value, strings.themeEditorPaletteUsage(count))))
             paletteId += 1
         }
-        entries.append(AdvancedThemeEditorEntry(stableId: 600, sectionId: 6, kind: .info("Нажмите на цвет, чтобы заменить его во всех местах темы сразу — например, поменять акцентный синий на свой.")))
+        entries.append(AdvancedThemeEditorEntry(stableId: 600, sectionId: 6, kind: .info(strings.themeEditorPaletteInfo)))
     }
 
     return entries
 }
 
-private func advancedThemeGroupEntries(model: AdvancedThemeEditorModel, group: String) -> [AdvancedThemeEditorEntry] {
+private func advancedThemeGroupEntries(model: AdvancedThemeEditorModel, group: String, strings: TelepathStrings) -> [AdvancedThemeEditorEntry] {
     var entries: [AdvancedThemeEditorEntry] = []
-    entries.append(AdvancedThemeEditorEntry(stableId: 0, sectionId: 0, kind: .preview(model.theme, 0)))
-    entries.append(contentsOf: advancedThemeFieldEntries(model: model, filter: { $0.path.first == group }, firstSectionId: 1, limit: Int.max, showPath: false))
+    entries.append(AdvancedThemeEditorEntry(stableId: 0, sectionId: 0, kind: .preview(model.theme, model.themeVersion)))
+    entries.append(contentsOf: advancedThemeFieldEntries(model: model, strings: strings, filter: { $0.path.first == group }, firstSectionId: 1, limit: Int.max, showPath: false))
     return entries
 }
 
-// MARK: - Presentation helpers
+// MARK: - Colour picker
 
 private func advancedThemeTopPresenter(_ controller: ViewController?) -> UIViewController? {
     guard var top = controller?.view.window?.rootViewController else {
@@ -1055,12 +1087,13 @@ private func advancedThemeTopPresenter(_ controller: ViewController?) -> UIViewC
     return top
 }
 
-@available(iOS 15.0, *)
 private final class AdvancedThemeColorPickerDelegate: NSObject, UIColorPickerViewControllerDelegate {
     let update: (UIColor, Bool) -> Void
+    let finish: (UIColor) -> Void
 
-    init(update: @escaping (UIColor, Bool) -> Void) {
+    init(update: @escaping (UIColor, Bool) -> Void, finish: @escaping (UIColor) -> Void) {
         self.update = update
+        self.finish = finish
     }
 
     func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
@@ -1068,14 +1101,120 @@ private final class AdvancedThemeColorPickerDelegate: NSObject, UIColorPickerVie
     }
 
     func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
-        self.update(viewController.selectedColor, false)
+        self.finish(viewController.selectedColor)
     }
+}
+
+/// Holds its delegate (UIKit's reference is weak), so the delegate and what it captures live exactly as long as the
+/// picker does.
+private final class AdvancedThemeColorPickerController: UIColorPickerViewController {
+    var retainedDelegate: AdvancedThemeColorPickerDelegate?
+}
+
+/// Opens the system colour picker over the editor. One picker at a time: a tap while one is up does nothing.
+/// `update` receives each colour as it is picked (`continuously` while dragging); `finish` the final one when the picker
+/// closes.
+private func advancedThemePresentColorPicker(model: AdvancedThemeEditorModel, source: ViewController?, initialColor: UIColor, update: @escaping (String, Bool) -> Void, finish: @escaping (String) -> Void) {
+    if let active = model.activePicker, active.presentingViewController != nil {
+        return
+    }
+    guard let presenter = advancedThemeTopPresenter(source) else {
+        return
+    }
+    let picker = AdvancedThemeColorPickerController()
+    picker.supportsAlpha = true
+    picker.selectedColor = initialColor
+    let delegate = AdvancedThemeColorPickerDelegate(update: { color, continuously in
+        update(advancedThemeColorString(color), continuously)
+    }, finish: { color in
+        finish(advancedThemeColorString(color))
+    })
+    picker.retainedDelegate = delegate
+    picker.delegate = delegate
+    if let sheet = picker.sheetPresentationController {
+        // Opens whole; it can be pulled down to half height to see the preview. The rest of the screen stays dimmed,
+        // so a tap there closes the picker rather than reaching the rows below.
+        sheet.detents = [.medium(), .large()]
+        sheet.selectedDetentIdentifier = .large
+        sheet.prefersGrabberVisible = true
+    }
+    model.activePicker = picker
+    presenter.present(picker, animated: true)
+}
+
+/// The colour, toggle and choice actions, shared by the main screen and each group screen.
+private func advancedThemeEditorArguments(context: AccountContext, model: AdvancedThemeEditorModel, source: @escaping () -> ViewController?, presentAlert: @escaping (String) -> Void, perform: @escaping (AdvancedThemeEditorAction) -> Void, updateSearch: @escaping (String) -> Void) -> AdvancedThemeEditorArguments {
+    let strings: () -> TelepathStrings = {
+        return TelepathStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+    }
+
+    // Edits the lines of `indices` through one picker session, recorded as a single undo step, and only once the
+    // colour actually changes.
+    let editColor: ([Int], String, Bool) -> Void = { indices, value, live in
+        guard let first = indices.first else {
+            return
+        }
+        let snapshot = model.lines
+        var recordedUndo = false
+        let commit: (String, Bool) -> Void = { newValue, deferred in
+            guard let current = model.value(at: first), current.lowercased() != newValue.lowercased() else {
+                return
+            }
+            if !recordedUndo {
+                recordedUndo = true
+                model.pushUndo(snapshot)
+            }
+            if deferred {
+                model.setValueDeferred(newValue, at: indices)
+            } else if !model.setValue(newValue, at: indices) {
+                presentAlert(strings().themeEditorColorRejected)
+            }
+        }
+        advancedThemePresentColorPicker(model: model, source: source(), initialColor: advancedThemeColor(value) ?? .clear, update: { newValue, continuously in
+            if continuously && !live {
+                return
+            }
+            commit(newValue, continuously)
+        }, finish: { newValue in
+            model.flushPending()
+            commit(newValue, false)
+        })
+    }
+
+    return AdvancedThemeEditorArguments(context: context, perform: perform, editColor: { index in
+        guard let value = model.value(at: index) else {
+            return
+        }
+        editColor([index], value, true)
+    }, setBool: { index, value in
+        model.pushUndo(model.lines)
+        if !model.setValue(value ? "true" : "false", at: [index]) {
+            model.undo()
+            model.refresh()
+        }
+    }, cycleChoice: { index in
+        guard let value = model.value(at: index), case let .choice(options) = advancedThemeValueKind(value) else {
+            return
+        }
+        let currentIndex = options.firstIndex(of: value.lowercased()) ?? 0
+        let next = options[(currentIndex + 1) % options.count]
+        model.pushUndo(model.lines)
+        if !model.setValue(next, at: [index]) {
+            model.undo()
+            model.refresh()
+        }
+    }, updateSearch: updateSearch, editPaletteColor: { value in
+        // The lines are fixed when the picker opens: a later pick must not take in lines that only now happen to hold
+        // the colour picked before. Dragging is not previewed live, as it rewrites many lines at once.
+        let indices = model.indices(ofColor: value)
+        editColor(indices, value, false)
+    })
 }
 
 // MARK: - Controller
 
 public func advancedThemeEditorController(context: AccountContext, theme: PresentationTheme, themeTitle: String, updated: @escaping (PresentationTheme) -> Void) -> ViewController? {
-    guard let model = AdvancedThemeEditorModel(context: context, theme: theme) else {
+    guard let model = AdvancedThemeEditorModel(theme: theme) else {
         return nil
     }
     model.onThemeUpdated = updated
@@ -1085,28 +1224,13 @@ public func advancedThemeEditorController(context: AccountContext, theme: Presen
     var presenterImpl: (() -> ViewController?)?
     var dismissImpl: (() -> Void)?
 
-    let showAlert: (String) -> Void = { text in
-        presentControllerImpl?(textAlertController(context: context, title: nil, text: text, actions: [TextAlertAction(type: .defaultAction, title: "OK", action: {})]))
+    let currentStrings: () -> (PresentationStrings, TelepathStrings) = {
+        let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+        return (strings, TelepathStrings(strings))
     }
 
-    let openColorPicker: (ViewController?, UIColor, @escaping (String, Bool) -> Void) -> Void = { sourceController, initialColor, apply in
-        guard #available(iOS 15.0, *), let presenter = advancedThemeTopPresenter(sourceController ?? presenterImpl?()) else {
-            return
-        }
-        let picker = UIColorPickerViewController()
-        picker.supportsAlpha = true
-        picker.selectedColor = initialColor
-        let delegate = AdvancedThemeColorPickerDelegate(update: { color, continuously in
-            apply(advancedThemeColorString(color), continuously)
-        })
-        model.pickerDelegate = delegate
-        picker.delegate = delegate
-        if let sheet = picker.sheetPresentationController {
-            sheet.detents = [.medium(), .large()]
-            sheet.prefersGrabberVisible = true
-            sheet.largestUndimmedDetentIdentifier = .medium
-        }
-        presenter.present(picker, animated: true)
+    let showAlert: (String) -> Void = { text in
+        presentControllerImpl?(textAlertController(context: context, title: nil, text: text, actions: [TextAlertAction(type: .defaultAction, title: currentStrings().0.Common_OK, action: {})]))
     }
 
     let themeFileName: () -> String = {
@@ -1117,16 +1241,17 @@ public func advancedThemeEditorController(context: AccountContext, theme: Presen
         return (sanitized.isEmpty ? "Telepath" : sanitized) + ".tgios-theme"
     }
 
-    let arguments = AdvancedThemeEditorArguments(context: context, perform: { action in
+    let arguments = advancedThemeEditorArguments(context: context, model: model, source: {
+        return presenterImpl?()
+    }, presentAlert: showAlert, perform: { action in
+        let (strings, telepathStrings) = currentStrings()
         switch action {
         case let .openGroup(group):
-            if let controller = advancedThemeGroupController(context: context, model: model, group: group, presentAlert: showAlert, openColorPicker: openColorPicker) {
-                pushControllerImpl?(controller)
-            }
+            pushControllerImpl?(advancedThemeGroupController(context: context, model: model, group: group, presentAlert: showAlert))
         case .undo:
             model.undo()
         case .reset:
-            presentControllerImpl?(textAlertController(context: context, title: "Сбросить изменения?", text: "Все цвета вернутся к тем, что были при открытии редактора.", actions: [TextAlertAction(type: .genericAction, title: "Отмена", action: {}), TextAlertAction(type: .destructiveAction, title: "Сбросить", action: {
+            presentControllerImpl?(textAlertController(context: context, title: telepathStrings.themeEditorResetTitle, text: telepathStrings.themeEditorResetText, actions: [TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}), TextAlertAction(type: .destructiveAction, title: telepathStrings.themeEditorResetAction, action: {
                 model.reset()
             })]))
         case .importFile:
@@ -1141,9 +1266,9 @@ public func advancedThemeEditorController(context: AccountContext, theme: Presen
                         url.stopAccessingSecurityScopedResource()
                     }
                 }
-                if let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8), model.load(text: text) {
-                } else {
-                    showAlert("Не удалось прочитать файл темы. Нужен файл .tgios-theme из Telegram для iOS.")
+                guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8), model.load(text: text) else {
+                    showAlert(telepathStrings.themeEditorImportFailed)
+                    return
                 }
             })
             presentControllerImpl?(picker)
@@ -1152,13 +1277,17 @@ public func advancedThemeEditorController(context: AccountContext, theme: Presen
             do {
                 try model.text.data(using: .utf8)?.write(to: url, options: .atomic)
             } catch {
-                showAlert("Не удалось сохранить файл темы.")
+                showAlert(telepathStrings.themeEditorExportFailed)
                 return
             }
             guard let presenter = advancedThemeTopPresenter(presenterImpl?()) else {
+                try? FileManager.default.removeItem(at: url)
                 return
             }
             let activityController = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            activityController.completionWithItemsHandler = { _, _, _, _ in
+                try? FileManager.default.removeItem(at: url)
+            }
             if let popover = activityController.popoverPresentationController {
                 popover.sourceView = presenter.view
                 popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.maxY - 1.0, width: 1.0, height: 1.0)
@@ -1172,66 +1301,24 @@ public func advancedThemeEditorController(context: AccountContext, theme: Presen
             context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data, synchronous: true)
             let file = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: resource.fileId), partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: "application/x-tgtheme-ios", size: Int64(data.count), attributes: [.FileName(fileName: themeFileName())], alternativeRepresentations: [])
             let message = EnqueueMessage.message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: file), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
-            let _ = enqueueMessages(account: context.account, peerId: context.account.peerId, messages: [message]).start()
-            showAlert("Файл темы отправлен в «Избранное».")
-        }
-    }, editColor: { index in
-        guard index < model.lines.count, let value = model.lines[index].value else {
-            return
-        }
-        model.pushUndo()
-        openColorPicker(nil, advancedThemeColor(value) ?? .clear, { newValue, continuously in
-            if continuously {
-                model.setValueDeferred(newValue, at: index)
-            } else if !model.setValue(newValue, at: index, recordUndo: false) {
-                showAlert("Этот цвет нельзя применить.")
-            }
-        })
-    }, setBool: { index, value in
-        if !model.setValue(value ? "true" : "false", at: index, recordUndo: true) {
-            model.refresh()
-        }
-    }, cycleChoice: { index in
-        guard index < model.lines.count, let value = model.lines[index].value, case let .choice(options) = advancedThemeValueKind(value) else {
-            return
-        }
-        let currentIndex = options.firstIndex(of: value.lowercased()) ?? 0
-        let next = options[(currentIndex + 1) % options.count]
-        if !model.setValue(next, at: index, recordUndo: true) {
-            model.refresh()
+            let _ = (enqueueMessages(account: context.account, peerId: context.account.peerId, messages: [message])
+            |> deliverOnMainQueue).start(next: { _ in
+                showAlert(telepathStrings.themeEditorSentToSaved)
+            })
         }
     }, updateSearch: { query in
         model.searchQuery = query
         model.refresh()
-    }, editPaletteColor: { value in
-        model.pushUndo()
-        var currentValue = value
-        openColorPicker(nil, advancedThemeColor(value) ?? .clear, { newValue, continuously in
-            if continuously {
-                return
-            }
-            if newValue.lowercased() == currentValue.lowercased() {
-                return
-            }
-            if model.replaceColorEverywhere(currentValue, with: newValue, recordUndo: false) {
-                currentValue = newValue
-            } else {
-                showAlert("Этот цвет нельзя применить.")
-            }
-        })
     })
 
     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, model.version.get())
-    |> map { presentationData, version -> (ItemListControllerState, (ItemListNodeState, AdvancedThemeEditorArguments)) in
+    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, AdvancedThemeEditorArguments)) in
+        let strings = TelepathStrings(presentationData.strings)
         let rightButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: true, action: {
             dismissImpl?()
         })
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Редактор темы"), leftNavigationButton: nil, rightNavigationButton: rightButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
-        var entries = advancedThemeMainEntries(model: model)
-        if let first = entries.first, case let .preview(theme, _) = first.kind {
-            entries[0] = AdvancedThemeEditorEntry(stableId: first.stableId, sectionId: first.sectionId, kind: .preview(theme, version))
-        }
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.themeEditorTitle), leftNavigationButton: nil, rightNavigationButton: rightButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: advancedThemeMainEntries(model: model, strings: strings), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 
@@ -1252,51 +1339,24 @@ public func advancedThemeEditorController(context: AccountContext, theme: Presen
     return controller
 }
 
-private func advancedThemeGroupController(context: AccountContext, model: AdvancedThemeEditorModel, group: String, presentAlert: @escaping (String) -> Void, openColorPicker: @escaping (ViewController?, UIColor, @escaping (String, Bool) -> Void) -> Void) -> ViewController? {
+private func advancedThemeGroupController(context: AccountContext, model: AdvancedThemeEditorModel, group: String, presentAlert: @escaping (String) -> Void) -> ViewController {
     var dismissImpl: (() -> Void)?
     var sourceControllerImpl: (() -> ViewController?)?
 
-    let arguments = AdvancedThemeEditorArguments(context: context, perform: { _ in
-    }, editColor: { index in
-        guard index < model.lines.count, let value = model.lines[index].value else {
-            return
-        }
-        model.pushUndo()
-        openColorPicker(sourceControllerImpl?(), advancedThemeColor(value) ?? .clear, { newValue, continuously in
-            if continuously {
-                model.setValueDeferred(newValue, at: index)
-            } else if !model.setValue(newValue, at: index, recordUndo: false) {
-                presentAlert("Этот цвет нельзя применить.")
-            }
-        })
-    }, setBool: { index, value in
-        if !model.setValue(value ? "true" : "false", at: index, recordUndo: true) {
-            model.refresh()
-        }
-    }, cycleChoice: { index in
-        guard index < model.lines.count, let value = model.lines[index].value, case let .choice(options) = advancedThemeValueKind(value) else {
-            return
-        }
-        let currentIndex = options.firstIndex(of: value.lowercased()) ?? 0
-        let next = options[(currentIndex + 1) % options.count]
-        if !model.setValue(next, at: index, recordUndo: true) {
-            model.refresh()
-        }
+    let arguments = advancedThemeEditorArguments(context: context, model: model, source: {
+        return sourceControllerImpl?()
+    }, presentAlert: presentAlert, perform: { _ in
     }, updateSearch: { _ in
-    }, editPaletteColor: { _ in
     })
 
     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, model.version.get())
-    |> map { presentationData, version -> (ItemListControllerState, (ItemListNodeState, AdvancedThemeEditorArguments)) in
+    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, AdvancedThemeEditorArguments)) in
+        let strings = TelepathStrings(presentationData.strings)
         let rightButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: true, action: {
             dismissImpl?()
         })
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(advancedThemeGroupTitle(group)), leftNavigationButton: nil, rightNavigationButton: rightButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
-        var entries = advancedThemeGroupEntries(model: model, group: group)
-        if let first = entries.first, case let .preview(theme, _) = first.kind {
-            entries[0] = AdvancedThemeEditorEntry(stableId: first.stableId, sectionId: first.sectionId, kind: .preview(theme, version))
-        }
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(advancedThemeGroupTitle(group, russian: strings.isRussian)), leftNavigationButton: nil, rightNavigationButton: rightButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: advancedThemeGroupEntries(model: model, group: group, strings: strings), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 

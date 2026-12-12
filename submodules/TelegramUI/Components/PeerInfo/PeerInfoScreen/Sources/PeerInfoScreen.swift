@@ -162,6 +162,7 @@ enum PeerInfoContextSubject {
     case businessHours(String)
     case businessLocation(String)
     case birthday
+    case peerId(String)
 }
 
 enum PeerInfoSettingsSection {

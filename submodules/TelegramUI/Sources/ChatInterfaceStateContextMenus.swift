@@ -2407,6 +2407,15 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             actions.insert(contentsOf: infoRows, at: editedRowShowsSentTime ? 1 : 0)
         }
         
+        // Telepath: when the original of a forwarded message was written, on top of the rows about the message.
+        if TelepathSettings.showForwardDates, let forwardInfo = message.forwardInfo, !forwardInfo.flags.contains(.isImported), forwardInfo.date > 0 {
+            if let first = actions.first, case let .custom(firstItem, _) = first, firstItem is ChatReadReportContextItem {
+            } else if !actions.isEmpty {
+                actions.insert(.separator, at: 0)
+            }
+            actions.insert(.custom(ChatReadReportContextItem(context: context, message: message, hasReadReports: false, info: .forwarded(forwardInfo.date), usesInfoRowMetrics: true, stats: MessageReadStats(reactionCount: 0, peers: [], readTimestamps: [:]), action: nil), false), at: 0)
+        }
+        
         if !actions.isEmpty, case .separator = actions[0] {
             actions.removeFirst()
         }
@@ -3379,6 +3388,8 @@ final class ChatReadReportContextItem: ContextMenuCustomItem {
         case sent
         /// Bubble mode off: who signed a post, since its header shows just the time.
         case author(String)
+        /// Telepath: when the original of a forwarded message was written.
+        case forwarded(Int32)
     }
     
     fileprivate let context: AccountContext
@@ -3482,6 +3493,8 @@ private final class ChatReadReportContextItemNode: ASDisplayNode, ContextMenuCus
                 self.iconNode.image = generateScaledImage(image: generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Time"), color: presentationData.theme.contextMenu.primaryColor), size: CGSize(width: 20.0, height: 20.0), opaque: false)
             case .author:
                 self.iconNode.image = generateScaledImage(image: generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/User"), color: presentationData.theme.contextMenu.primaryColor), size: CGSize(width: 20.0, height: 20.0), opaque: false)
+            case .forwarded:
+                self.iconNode.image = generateScaledImage(image: generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: presentationData.theme.contextMenu.primaryColor), size: CGSize(width: 20.0, height: 20.0), opaque: false)
             }
         } else if self.item.message.id.peerId.namespace == Namespaces.Peer.CloudUser {
             self.iconNode.image = generateTintedImage(image: UIImage(bundleImageName: "Chat/Message/MenuReadIcon"), color: presentationData.theme.contextMenu.primaryColor)
@@ -3521,7 +3534,7 @@ private final class ChatReadReportContextItemNode: ASDisplayNode, ContextMenuCus
         
         var isBubblelessInfoRow = false
         switch item.info {
-        case .sent, .author:
+        case .sent, .author, .forwarded:
             // The bubble-free info rows offer no reaction tips.
             isBubblelessInfoRow = true
         case .edited, nil:
@@ -3657,6 +3670,9 @@ private final class ChatReadReportContextItemNode: ASDisplayNode, ContextMenuCus
             return self.sentTimestampText(self.item.message.timestamp)
         case let .author(title):
             return title
+        case let .forwarded(date):
+            let telepathStrings = TelepathStrings(self.presentationData.strings)
+            return self.timestampText(date, today: { telepathStrings.forwardedWrittenToday($0) }, yesterday: { telepathStrings.forwardedWrittenYesterday($0) }, date: { telepathStrings.forwardedWrittenDate($0) })
         }
     }
     

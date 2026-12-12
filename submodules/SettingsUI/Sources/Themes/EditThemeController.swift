@@ -302,7 +302,7 @@ private func editThemeControllerEntries(presentationData: PresentationData, stat
     entries.append(.chatPreview(presentationData.theme, previewTheme, previewTheme.chat.defaultWallpaper, presentationData.chatFontSize, presentationData.chatBubbleCorners, presentationData.strings, presentationData.dateTimeFormat, presentationData.nameDisplayOrder, [ChatPreviewMessageItem(outgoing: false, reply: (previewIncomingReplyName, previewIncomingReplyText), text: previewIncomingText, nameColor: .preset(.blue), backgroundEmojiId: nil), ChatPreviewMessageItem(outgoing: true, reply: nil, text: previewOutgoingText, nameColor: .preset(.blue), backgroundEmojiId: nil)]))
     
     entries.append(.changeColors(presentationData.theme, presentationData.strings.EditTheme_ChangeColors))
-    entries.append(.advancedEditor(presentationData.theme, "Расширенный редактор (все цвета)"))
+    entries.append(.advancedEditor(presentationData.theme, TelepathStrings(presentationData.strings).themeEditorOpen))
     if hasSettings {
         if previewTheme.overallDarkAppearance {
 //            entries.append(.toggleDark(presentationData.theme, "Toggle Base Theme"))
