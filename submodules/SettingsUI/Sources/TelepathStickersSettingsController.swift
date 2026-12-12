@@ -394,7 +394,7 @@ private final class TelepathValueSliderItemNode: ListViewItemNode {
         let makeTitleLayout = TextNode.asyncLayout(self.titleNode)
         let makeValueLayout = TextNode.asyncLayout(self.valueNode)
 
-        return { item, params, neighbors in
+        return { [weak self] item, params, neighbors in
             let leftInset: CGFloat = 16.0 + params.leftInset
             let value = max(Int32(item.range.lowerBound), min(Int32(item.range.upperBound), item.value))
 
