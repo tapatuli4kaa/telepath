@@ -2,6 +2,11 @@ name: telepath ipa
 
 on:
   workflow_dispatch:
+    inputs:
+      clean_build:
+        description: Ignore previously cached Bazel actions
+        type: boolean
+        default: false
   push:
     branches: [ main ]
 
@@ -34,15 +39,34 @@ jobs:
           XCODE_VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["xcode"])')
           sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
           xcodebuild -version
+          echo "CACHE_PREFIX=telepath-v1-${{ runner.arch }}-${{ hashFiles('versions.json', '.bazelrc') }}-" >> "$GITHUB_ENV"
+
+      # Each run saves a new immutable snapshot. Bazel checks individual
+      # action keys, so a source edit need not invalidate every dependency.
+      - name: restore Bazel dependencies
+        id: restore
+        if: github.ref == 'refs/heads/main' && !inputs.clean_build
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ~/.cache/telepath-snapshot
+          key: ${{ env.CACHE_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ env.CACHE_PREFIX }}
 
       - name: canonical source directory
         run: |
+          if [[ -d "$HOME/.cache/telepath-snapshot" ]]; then
+            mv "$HOME/.cache/telepath-snapshot" "$HOME/.cache/telepath-work"
+          fi
           sudo mkdir -p /Users/Shared
           sudo cp -R "$GITHUB_WORKSPACE" /Users/Shared/telegram-ios
           sudo chown -R $(whoami) /Users/Shared/telegram-ios
 
       - name: build
+        id: compile
         env:
+          RESTORED_CACHE: ${{ steps.restore.outputs.cache-matched-key || 'none' }}
           TELEPATH_API_ID: ${{ secrets.TELEPATH_API_ID }}
           TELEPATH_API_HASH: ${{ secrets.TELEPATH_API_HASH }}
         run: |
@@ -59,7 +83,9 @@ jobs:
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> $GITHUB_ENV
 
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          START=$SECONDS
           python3 -u build-system/Make/Make.py \
+            --cacheDir="$HOME/.cache/telepath-work" \
             --bazelUserRoot=/private/var/tmp/_bazel_containerhost \
             build \
             --configurationPath=build-system/telepath-configuration.json \
@@ -67,6 +93,7 @@ jobs:
             --configuration=release_arm64 \
             --buildNumber="$BUILD_NUMBER"
 
+          echo "Bazel build took $((SECONDS - START))s. Restored cache: $RESTORED_CACHE" >> "$GITHUB_STEP_SUMMARY"
           mkdir -p "$GITHUB_WORKSPACE/out"
           IPA="bazel-bin/Telegram/Telegram.ipa"
           if [ ! -f "$IPA" ]; then
@@ -89,3 +116,21 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "Telepath $APP_VERSION ($BUILD_NUMBER)" \
             --notes "self-signed build: re-sign with sideloadly or altstore before installing"
+
+      # Only export selected dependency outputs, never the active cache.
+      # A cache service outage must not invalidate an already published IPA.
+      - name: stage Bazel dependencies
+        id: stage
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.compile.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          python3 build-system/Make/TelepathCache.py "$HOME/.cache/telepath-work" "$HOME/.cache/telepath-snapshot" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+      - name: save Bazel dependencies
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ~/.cache/telepath-snapshot
+          key: ${{ env.CACHE_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}
