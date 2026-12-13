@@ -10,16 +10,5 @@
         client_max_body_size 8k;
         proxy_pass http://127.0.0.1:4590/;
         proxy_set_header Host $host;
-        proxy_set_header X-Telepath-Legacy "";
     }
 
-    # in the bodya.me server block: lookups for builds made before telepath.lol, nothing else.
-    location /telepath-badges/ {
-        access_log off;
-        limit_req zone=telepath_legacy burst=20 nodelay;
-        limit_req_status 429;
-        limit_except GET { deny all; }
-        proxy_pass http://127.0.0.1:4590/;
-        proxy_set_header Host $host;
-        proxy_set_header X-Telepath-Legacy "1";
-    }

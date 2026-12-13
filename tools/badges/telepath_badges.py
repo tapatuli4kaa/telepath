@@ -14,16 +14,20 @@ a badge appear, even by putting another server in the middle.
     telepath_badges.py add <user id> <emoji id> [--left] [--title TEXT]
     telepath_badges.py remove <user id> [emoji id]
     telepath_badges.py list
+    telepath_badges.py reset-owner <user id>     forget the key bound to a user's badges
 
 state lives in /var/lib/telepath-badges (badges.json, readable by root and the
 service only) and the key in /etc/telepath-badges/signing.key.
 
 "my badges": a person arranges the badges they were given (which side of the
 name, the order, hidden ones, whose title the profile shows) from the app
-(POST /v1/own), from any device signed in to the account. the server does not
-check who asks: the app only ever sends for the account signed in on it, and
-an arrangement can only reorder or hide what was granted, never add a badge or
-change a title. arrangements live in own.json, written by the service.
+(POST /v1/own), signed with the account's own ed25519 key. every device of the
+account derives that key from the access hash telegram gives the account for
+itself, which nobody else gets, so all its devices share the key and no one
+else can make it. the first key that arranges an account's badges is bound to
+it; `reset-owner <user id>` drops the binding. an arrangement can only reorder
+or hide what was granted, never add a badge or change a title. bindings and
+arrangements live in own.json, written by the service.
 
 every request must carry X-Telepath-Client: "<unix time>.<hex hmac-sha256>"
 over "<time>\n<method>\n<path>" with the client key in
@@ -174,7 +178,7 @@ def arranged(items, arrangement):
 
 
 class Own:
-    """the arrangements (own.json)."""
+    """the key bound to each account, and the arrangements (own.json)."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -188,18 +192,24 @@ class Own:
         with self.lock:
             return self.data["arrangements"].get(str(user_id))
 
-    def check(self, pub, ts, nonce):
-        """whether a request is fresh and has not been seen before."""
+    def check(self, user_id, pub, ts, nonce):
+        """"ok" when `pub` is the account's key (binding it if none is yet), "other" when another key is bound, None for
+        a stale or repeated request."""
         now = time.time()
         with self.lock:
             if abs(now - ts) > CLOCK_SKEW:
-                return False
+                return None
             for key in [k for k, t in self.nonces.items() if now - t > 2 * CLOCK_SKEW]:
                 del self.nonces[key]
             if (pub, nonce) in self.nonces:
-                return False
+                return None
             self.nonces[(pub, nonce)] = now
-            return True
+            owner = self.data["owners"].get(str(user_id))
+            if owner is None:
+                self.data["owners"][str(user_id)] = pub
+                self.save()
+                return "ok"
+            return "ok" if owner == pub else "other"
 
     def store(self, user_id, arrangement):
         with self.lock:
@@ -213,7 +223,7 @@ def load_own():
             data = json.load(f)
     except FileNotFoundError:
         data = {}
-    return {"arrangements": data.get("arrangements", {})}
+    return {"owners": data.get("owners", {}), "arrangements": data.get("arrangements", {})}
 
 
 def save_own(data):
@@ -298,9 +308,6 @@ def serve():
 
         def allowed(self, method):
             path = "/" + self.path.split("?", 1)[0].strip("/")
-            # builds from before telepath.lol ask bodya.me/telepath-badges/, which nginx marks; they may look up only.
-            if method == "GET" and self.headers.get("X-Telepath-Legacy") == "1":
-                return True
             if client_allowed(client_key, self.headers.get("X-Telepath-Client"), method, path):
                 return True
             self.reply(404)
@@ -355,8 +362,12 @@ def serve():
             if not items:
                 self.reply(404)
                 return
-            if not own.check(pub, ts, nonce):
+            verdict = own.check(user, pub, ts, nonce)
+            if verdict is None:
                 self.reply(403)
+                return
+            if verdict == "other":
+                self.reply(409)
                 return
             if op == "set":
                 arrangement = clean_arrangement(payload.get("arrangement"), items)
@@ -387,6 +398,8 @@ def main():
     remove.add_argument("user_id", type=int)
     remove.add_argument("emoji_id", type=int, nargs="?")
     sub.add_parser("list")
+    reset = sub.add_parser("reset-owner")
+    reset.add_argument("user_id", type=int)
     args = parser.parse_args()
 
     if args.command == "serve":
@@ -427,6 +440,12 @@ def main():
                 del data["users"][str(args.user_id)]
         save_badges(data)
         print("ok")
+    elif args.command == "reset-owner":
+        data = load_own()
+        if data["owners"].pop(str(args.user_id), None) is None:
+            sys.exit("no key is bound to this user's badges")
+        save_own(data)
+        print("ok; restart the service to apply: systemctl restart telepath-badges")
     elif args.command == "list":
         for uid, entry in sorted(load_badges()["users"].items()):
             print(uid, json.dumps(entry["items"], ensure_ascii=False))

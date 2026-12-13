@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Postbox
 import SwiftSignalKit
 
 /// what the badge server answers about the account's own arrangement.
@@ -8,25 +9,23 @@ public enum TelepathOwnBadgesResult {
     case success(TelepathOwnBadgeArrangement, granted: [TelepathBadge])
     /// the request did not get through, or the server did not accept it.
     case failed
-    /// the account's badges are arranged from another device, which the server binds them to.
+    /// the server holds another key for the account (somebody else arranged its badges first).
     case otherDevice
 }
 
 /// the badge server's side of the "my badges" page: reading and writing the account's arrangement
 /// (`TelepathOwnBadgeArrangement`), which the server then applies in the signed answers everyone gets.
 ///
-/// the device proves itself with an ed25519 key it makes once and keeps; every request is signed with it, and the first
-/// key that arranges an account's badges owns them (the server's owner can hand them to another device). the app only
-/// ever asks about the account signed in on it.
+/// every request is signed with the account's own ed25519 key, which each device of the account derives from the
+/// account's access hash for itself: a secret telegram gives only to the account's own sessions (anybody else sees a
+/// different access hash for it). so every device of an account signs with the same key and nobody else can make it.
+/// the server binds the first key that arranges an account's badges to it.
 public final class TelepathOwnBadges {
     public static let shared = TelepathOwnBadges()
 
-    private static let devicePath = "/v1/own"
-    private static let deviceKeyDefaultsKey = "telepath.badges.deviceKey"
+    private static let ownPath = "/v1/own"
 
     private let session: URLSession
-    private let lock = NSLock()
-    private var cachedDeviceKey: Curve25519.Signing.PrivateKey?
 
     private init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -34,37 +33,40 @@ public final class TelepathOwnBadges {
         self.session = URLSession(configuration: configuration)
     }
 
-    /// the arrangement the server keeps for the account `userId`.
-    public func load(userId: Int64, completion: @escaping (TelepathOwnBadgesResult) -> Void) {
-        self.send(userId: userId, op: "get", arrangement: nil, completion: completion)
+    /// the arrangement the server keeps for `account`.
+    public func load(account: Account, completion: @escaping (TelepathOwnBadgesResult) -> Void) {
+        self.send(account: account, op: "get", arrangement: nil, completion: completion)
     }
 
-    /// writes `arrangement` for the account `userId` and answers with what the server now keeps.
-    public func save(userId: Int64, _ arrangement: TelepathOwnBadgeArrangement, completion: @escaping (TelepathOwnBadgesResult) -> Void) {
-        self.send(userId: userId, op: "set", arrangement: arrangement, completion: completion)
+    /// writes `arrangement` for `account` and answers with what the server now keeps.
+    public func save(account: Account, _ arrangement: TelepathOwnBadgeArrangement, completion: @escaping (TelepathOwnBadgesResult) -> Void) {
+        self.send(account: account, op: "set", arrangement: arrangement, completion: completion)
     }
 
-    private func deviceKey() -> Curve25519.Signing.PrivateKey {
-        self.lock.lock()
-        defer {
-            self.lock.unlock()
-        }
-        if let cachedDeviceKey = self.cachedDeviceKey {
-            return cachedDeviceKey
-        }
-        let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: TelepathOwnBadges.deviceKeyDefaultsKey), let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: data) {
-            self.cachedDeviceKey = key
-            return key
-        }
-        let key = Curve25519.Signing.PrivateKey()
-        defaults.set(key.rawRepresentation, forKey: TelepathOwnBadges.deviceKeyDefaultsKey)
-        self.cachedDeviceKey = key
-        return key
+    /// the account's key, or nil while its own user (with its access hash) is not known yet.
+    private static func accountKey(userId: Int64, accessHash: Int64) -> Curve25519.Signing.PrivateKey? {
+        let seed = SHA256.hash(data: Data("telepath-own-key-v1:\(userId):\(accessHash)".utf8))
+        return try? Curve25519.Signing.PrivateKey(rawRepresentation: Data(seed))
     }
 
-    private func send(userId: Int64, op: String, arrangement: TelepathOwnBadgeArrangement?, completion: @escaping (TelepathOwnBadgesResult) -> Void) {
-        let key = self.deviceKey()
+    private func send(account: Account, op: String, arrangement: TelepathOwnBadgeArrangement?, completion: @escaping (TelepathOwnBadgesResult) -> Void) {
+        let peerId = account.peerId
+        let _ = (account.postbox.transaction { transaction -> Int64? in
+            return (transaction.getPeer(peerId) as? TelegramUser)?.accessHash?.value
+        }).start(next: { [weak self] accessHash in
+            guard let self else {
+                return
+            }
+            let userId = peerId.id._internalGetInt64Value()
+            guard let accessHash, accessHash != 0, let key = TelepathOwnBadges.accountKey(userId: userId, accessHash: accessHash) else {
+                completion(.failed)
+                return
+            }
+            self.send(key: key, userId: userId, op: op, arrangement: arrangement, completion: completion)
+        })
+    }
+
+    private func send(key: Curve25519.Signing.PrivateKey, userId: Int64, op: String, arrangement: TelepathOwnBadgeArrangement?, completion: @escaping (TelepathOwnBadgesResult) -> Void) {
         var payload: [String: Any] = [
             "v": 1,
             "pub": key.publicKey.rawRepresentation.base64EncodedString(),
@@ -94,7 +96,7 @@ public final class TelepathOwnBadges {
             "payload": payloadData.base64EncodedString(),
             "sig": signature.base64EncodedString()
         ]
-        guard let bodyData = try? JSONSerialization.data(withJSONObject: body, options: []), let request = TelepathServerClient.request(path: TelepathOwnBadges.devicePath, method: "POST", body: bodyData) else {
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: body, options: []), let request = TelepathServerClient.request(path: TelepathOwnBadges.ownPath, method: "POST", body: bodyData) else {
             completion(.failed)
             return
         }

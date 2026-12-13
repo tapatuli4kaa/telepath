@@ -689,7 +689,7 @@ func telepathMyBadgesController(context: AccountContext) -> ViewController {
             state.loadFailed = false
             return state
         }
-        TelepathOwnBadges.shared.load(userId: ownUserId, completion: { result in
+        TelepathOwnBadges.shared.load(account: context.account, completion: { result in
             Queue.mainQueue().async {
                 switch result {
                 case let .success(arrangement, granted):
@@ -736,7 +736,7 @@ func telepathMyBadgesController(context: AccountContext) -> ViewController {
         }
         // shown at once everywhere this account's badges are drawn, before the server answers.
         TelepathBadgeStore.shared.setOwnArrangement(arrangement, userId: ownUserId)
-        TelepathOwnBadges.shared.save(userId: ownUserId, arrangement, completion: { result in
+        TelepathOwnBadges.shared.save(account: context.account, arrangement, completion: { result in
             Queue.mainQueue().async {
                 switch result {
                 case let .success(saved, granted):

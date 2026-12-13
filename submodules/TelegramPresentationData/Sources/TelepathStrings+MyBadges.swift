@@ -12,6 +12,6 @@ extension TelepathStrings {
     public var myBadgesDescriptionInfo: String { return self.text("Your profile shows the description of the badge chosen here.", "В вашем профиле показывается описание выбранного здесь значка.") }
     public var myBadgesLoadFailed: String { return self.text("Could not load your badges. Try again later.", "Не удалось загрузить ваши значки. Попробуйте позже.") }
     public var myBadgesSaveFailed: String { return self.text("Could not save. Check your connection and try again.", "Не удалось сохранить. Проверьте соединение и попробуйте ещё раз.") }
-    public var myBadgesOtherDevice: String { return self.text("These badges are arranged from another device.", "Эти значки настраиваются с другого устройства.") }
+    public var myBadgesOtherDevice: String { return self.text("The server could not confirm this account. Ask the telepath team to reset its badges.", "Сервер не смог подтвердить этот аккаунт. Попросите команду telepath сбросить его значки.") }
     public var myBadgesRetry: String { return self.text("Try Again", "Повторить") }
 }
