@@ -2512,6 +2512,17 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
         }
         
+        // Telepath: a tap on a badge with a title shows the title under the badge.
+        self.headerNode.displayTelepathBadgeTitle = { [weak self] sourceView, title in
+            guard let self, let controller = self.controller else {
+                return
+            }
+            let sourceFrame = sourceView.convert(sourceView.bounds, to: self.view)
+            controller.present(TooltipScreen(account: self.context.account, sharedContext: self.context.sharedContext, text: .plain(text: title), style: .default, icon: .none, location: .point(sourceFrame, .top), shouldDismissOnTouch: { _, _ in
+                return .dismiss(consume: false)
+            }), in: .current)
+        }
+
         self.headerNode.openUniqueGift = { [weak self] _, slug in
             guard let self, let profileGifts = self.data?.profileGiftsContext else {
                 return

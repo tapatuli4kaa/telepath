@@ -162,6 +162,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private var telepathRightBadgeSizes: [(regular: CGSize, expanded: CGSize)] = []
     private var telepathBadgesUserId: Int64?
     private var telepathBadgesDisposable: Disposable?
+    /// Telepath: a tap on a badge that has a title; shows the title beside the badge's view.
+    var displayTelepathBadgeTitle: ((UIView, String) -> Void)?
 
     var subtitleRating: ComponentView<Empty>?
     
@@ -1287,7 +1289,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             self.titleExpandedVerifiedIconSize = expandedIconSize
         }
 
-        // Telepath: the badges, drawn as the emoji status is (same content, colours and size). A tap does nothing yet.
+        // Telepath: the badges, drawn as the emoji status is (same content, colours and size), with a collectible
+        // gift's particles around each. A tap on one with a title shows the title (`displayTelepathBadgeTitle`).
         do {
             func updateTelepathBadgeViews(regularViews: [ComponentHostView<Empty>], expandedViews: [ComponentHostView<Empty>], badges: [TelepathBadge]) -> [(regular: CGSize, expanded: CGSize)] {
                 var sizes: [(regular: CGSize, expanded: CGSize)] = []
@@ -1300,8 +1303,25 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         continue
                     }
                     let fileId = badges[index].customEmojiFileId
+                    let badgeTitle = badges[index].title.flatMap { $0.isEmpty ? nil : $0 }
                     regularView.isHidden = false
                     expandedView.isHidden = false
+                    let regularAction: (() -> Void)? = badgeTitle.flatMap { badgeTitle in
+                        return { [weak self, weak regularView] in
+                            guard let self, let regularView else {
+                                return
+                            }
+                            self.displayTelepathBadgeTitle?(regularView, badgeTitle)
+                        }
+                    }
+                    let expandedAction: (() -> Void)? = badgeTitle.flatMap { badgeTitle in
+                        return { [weak self, weak expandedView] in
+                            guard let self, let expandedView else {
+                                return
+                            }
+                            self.displayTelepathBadgeTitle?(expandedView, badgeTitle)
+                        }
+                    }
                     let regularSize = regularView.update(
                         transition: ComponentTransition(navigationTransition),
                         component: AnyComponent(EmojiStatusComponent(
@@ -1309,9 +1329,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                             animationCache: self.animationCache,
                             animationRenderer: self.animationRenderer,
                             content: .animation(content: .customEmoji(fileId: fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: presentationData.theme.list.mediaPlaceholderColor, themeColor: navigationContentsAccentColor, loopMode: .forever),
+                            particleColor: UIColor.white,
                             isVisibleForAnimations: true,
                             useSharedAnimation: true,
-                            action: nil
+                            action: regularAction
                         )),
                         environment: {},
                         containerSize: CGSize(width: 26.0, height: 26.0)
@@ -1323,9 +1344,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                             animationCache: self.animationCache,
                             animationRenderer: self.animationRenderer,
                             content: .animation(content: .customEmoji(fileId: fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: navigationContentsAccentColor, themeColor: navigationContentsAccentColor, loopMode: .forever),
+                            particleColor: UIColor.white,
                             isVisibleForAnimations: true,
                             useSharedAnimation: true,
-                            action: nil
+                            action: expandedAction
                         )),
                         environment: {},
                         containerSize: CGSize(width: 26.0, height: 26.0)
@@ -3105,6 +3127,13 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 }
             default:
                 break
+            }
+            // Telepath: a tap on a badge reaches it, as one on the emoji status does.
+            let telepathBadgeViews = self.isAvatarExpanded ? (self.titleExpandedTelepathLeftBadgeViews + self.titleExpandedTelepathRightBadgeViews) : (self.titleTelepathLeftBadgeViews + self.titleTelepathRightBadgeViews)
+            for badgeView in telepathBadgeViews where !badgeView.isHidden {
+                if badgeView.convert(badgeView.bounds, to: self.view).contains(point), let result = badgeView.hitTest(self.view.convert(point, to: badgeView), with: event) {
+                    return result
+                }
             }
         }
         

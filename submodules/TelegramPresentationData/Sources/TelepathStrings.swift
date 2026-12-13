@@ -93,6 +93,8 @@ public struct TelepathStrings {
     public var settingsDebugHeader: String { return self.text("DEBUG", "ОТЛАДКА") }
     public var settingsCrashLogs: String { return self.text("Crash Logs", "Журналы сбоев") }
     public var settingsReloadBadges: String { return self.text("Reset Badge Cache and Reload", "Сбросить кэш бейджей и обновить") }
+    public var badgeMore: String { return self.text("More", "Подробнее") }
+    public var badgeMoreText: String { return self.text("A telepath badge. Badges are given out by the telepath team, and only telepath users see them.", "Бейдж telepath. Бейджи выдаёт команда telepath, и видят их только пользователи telepath.") }
     public var settingsReloadBadgesDone: String { return self.text("Badge cache cleared, reloading badges", "Кэш бейджей сброшен, бейджи обновляются") }
 
     // MARK: - Settings
