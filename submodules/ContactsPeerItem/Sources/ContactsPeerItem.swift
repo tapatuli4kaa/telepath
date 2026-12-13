@@ -563,6 +563,9 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
     private var credibilityIconComponent: EmojiStatusComponent?
     private var verifiedIconView: ComponentHostView<Empty>?
     private var verifiedIconComponent: EmojiStatusComponent?
+    /// Telepath: the peer's badges after the name (`TelepathBadgeStore`); an answer for the row's peer lays it out again.
+    private var telepathBadgesView: TelepathBadgesView?
+    private var telepathBadgesDisposable: Disposable?
     private var emojiStatusIconView: ComponentHostView<Empty>?
     private var emojiStatusIconComponent: EmojiStatusComponent?
     public let statusNode: TextNodeWithEntities
@@ -737,6 +740,16 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             }
         })
         
+        // Telepath
+        self.telepathBadgesDisposable = (TelepathBadgeStore.shared.updated
+        |> deliverOnMainQueue).startStrict(next: { [weak self] userId in
+            guard let self, let layoutParams = self.layoutParams, case let .peer(peer, _) = layoutParams.0.peer, TelepathBadgesView.userId(peer: peer) == userId else {
+                return
+            }
+            let (_, apply) = self.asyncLayout()(layoutParams.0, layoutParams.1, layoutParams.2, layoutParams.3, layoutParams.4, layoutParams.5)
+            let _ = apply()
+        })
+        
         self.containerNode.activated = { [weak self] gesture, _ in
             guard let strongSelf = self, let item = strongSelf.item, let contextAction = item.contextAction else {
                 gesture.cancel()
@@ -792,6 +805,11 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             return
         }
         contextAction(self.containerNode, nil, point)
+    }
+    
+    deinit {
+        // Telepath
+        self.telepathBadgesDisposable?.dispose()
     }
     
     override public func layoutForParams(_ params: ListViewItemLayoutParams, item: ListViewItem, neighbors: ListViewItemNeighbors) {
@@ -953,6 +971,8 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             var verifiedIcon: EmojiStatusComponent.Content?
             var emojiStatusIcon: EmojiStatusComponent.Content?
             var emojiStatusParticleColor: UIColor?
+            // Telepath
+            var telepathBadgeFileIds: [Int64] = []
             
             switch item.peer {
             case let .peer(peer, _):
@@ -975,6 +995,10 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                     }
                     if let verificationIconFileId = peer.verificationIconFileId {
                         verifiedIcon = .animation(content: .customEmoji(fileId: verificationIconFileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(0))
+                    }
+                    // Telepath: the peer's badges, after the name and its marks (not on an ad).
+                    if !item.isAd {
+                        telepathBadgeFileIds = TelepathBadgesView.fileIds(peer: peer)
                     }
                 }
             case .deviceContact:
@@ -1243,6 +1267,10 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             if let _ = emojiStatusIcon {
                 additionalTitleInset += 3.0
                 additionalTitleInset += 16.0
+            }
+            // Telepath
+            if !telepathBadgeFileIds.isEmpty {
+                additionalTitleInset += 4.0 + TelepathBadgesView.width(count: telepathBadgeFileIds.count, iconSide: 20.0, spacing: 2.0)
             }
             if let actionButtons = actionButtons {
                 additionalTitleInset += 3.0
@@ -1869,6 +1897,30 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                             } else if let emojiStatusIconView = strongSelf.emojiStatusIconView {
                                 strongSelf.emojiStatusIconView = nil
                                 emojiStatusIconView.removeFromSuperview()
+                            }
+                            
+                            // Telepath: the badges after the marks.
+                            if !telepathBadgeFileIds.isEmpty {
+                                let telepathBadgesView: TelepathBadgesView
+                                if let current = strongSelf.telepathBadgesView {
+                                    telepathBadgesView = current
+                                } else {
+                                    telepathBadgesView = TelepathBadgesView()
+                                    strongSelf.offsetContainerNode.view.addSubview(telepathBadgesView)
+                                    strongSelf.telepathBadgesView = telepathBadgesView
+                                }
+                                let badgesSize = telepathBadgesView.update(context: item.context, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadgeFileIds, iconSide: 20.0, spacing: 2.0, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, particleColor: item.presentationData.theme.list.itemAccentColor, isVisibleForAnimations: strongSelf.visibilityStatus)
+                                nextIconX += 4.0
+                                let badgesFrame = CGRect(origin: CGPoint(x: nextIconX, y: floorToScreenPixels(titleFrame.midY - badgesSize.height / 2.0)), size: badgesSize)
+                                if telepathBadgesView.frame.isEmpty {
+                                    telepathBadgesView.frame = badgesFrame
+                                } else {
+                                    transition.updateFrame(view: telepathBadgesView, frame: badgesFrame)
+                                }
+                                nextIconX += badgesSize.width
+                            } else if let telepathBadgesView = strongSelf.telepathBadgesView {
+                                strongSelf.telepathBadgesView = nil
+                                telepathBadgesView.removeFromSuperview()
                             }
                             
                             if let (titleBadgeLayout, titleBadgeApply) = titleBadgeLayoutAndApply {

@@ -591,6 +591,11 @@ public final class ChatTitleComponent: Component {
         private var credibilityIcon: ComponentView<Empty>?
         private var verifiedIcon: ComponentView<Empty>?
         private var statusIcon: ComponentView<Empty>?
+        /// Telepath: the peer's badges after the name (`TelepathBadgeStore`), and the id they are stored under; the store's
+        /// answer for it lays the title out again.
+        private var telepathBadgesView: TelepathBadgesView?
+        private var telepathBadgesUserId: Int64?
+        private var telepathBadgesDisposable: Disposable?
         
         private var presenceManager: PeerPresenceStatusManager?
         
@@ -624,6 +629,15 @@ public final class ChatTitleComponent: Component {
             // tap, and the profile opened only some of the time.
             recognizer.maximumTapMovement = chatTitleTapMovement
             self.contentContainer.addGestureRecognizer(recognizer)
+            
+            // Telepath
+            self.telepathBadgesDisposable = (TelepathBadgeStore.shared.updated
+            |> deliverOnMainQueue).startStrict(next: { [weak self] userId in
+                guard let self, self.telepathBadgesUserId == userId else {
+                    return
+                }
+                self.state?.updated(transition: .immediate)
+            })
         }
         
         required init?(coder: NSCoder) {
@@ -632,6 +646,8 @@ public final class ChatTitleComponent: Component {
         
         deinit {
             self.agentSettingsDisposable.dispose()
+            // Telepath
+            self.telepathBadgesDisposable?.dispose()
         }
         
         private func observeAgentSettings(context: AccountContext) {
@@ -687,6 +703,9 @@ public final class ChatTitleComponent: Component {
             var titleCredibilityIcon: ChatTitleCredibilityIcon = .none
             var titleVerifiedIcon: ChatTitleCredibilityIcon = .none
             var titleStatusIcon: ChatTitleCredibilityIcon = .none
+            // Telepath
+            var telepathBadgesUserId: Int64?
+            var telepathBadgeFileIds: [Int64] = []
             var hidesGlass = false
             var isEnabled = true
             switch component.content {
@@ -778,6 +797,9 @@ public final class ChatTitleComponent: Component {
                             if let verificationIconFileId = peer.verificationIconFileId {
                                 titleVerifiedIcon = .emojiStatus(PeerEmojiStatus(content: .emoji(fileId: verificationIconFileId), expirationDate: nil))
                             }
+                            // Telepath: the peer's badges, after the name.
+                            telepathBadgesUserId = TelepathBadgesView.userId(peer: EnginePeer(peer))
+                            telepathBadgeFileIds = TelepathBadgesView.fileIds(peer: EnginePeer(peer))
                         }
                     }
                     if peerView.peerId.namespace == Namespaces.Peer.SecretChat {
@@ -1447,6 +1469,28 @@ public final class ChatTitleComponent: Component {
             if let statusIconSize {
                 titleRightIconsWidth += statusIconSize.width + statusIconsSpacing
             }
+            // Telepath: the badges, 20 pt each as the marks are.
+            self.telepathBadgesUserId = telepathBadgesUserId
+            let telepathBadgesSize: CGSize?
+            if !telepathBadgeFileIds.isEmpty {
+                let telepathBadgesView: TelepathBadgesView
+                if let current = self.telepathBadgesView {
+                    telepathBadgesView = current
+                } else {
+                    telepathBadgesView = TelepathBadgesView()
+                    self.telepathBadgesView = telepathBadgesView
+                    self.contentContainer.addSubview(telepathBadgesView)
+                }
+                let size = telepathBadgesView.update(context: component.context, animationCache: component.context.animationCache, animationRenderer: component.context.animationRenderer, fileIds: telepathBadgeFileIds, iconSide: 20.0, spacing: 2.0, placeholderColor: component.theme.list.mediaPlaceholderColor, themeColor: component.theme.list.itemAccentColor, particleColor: component.theme.list.itemAccentColor, isVisibleForAnimations: true)
+                telepathBadgesSize = size
+                titleRightIconsWidth += size.width + statusIconsSpacing
+            } else {
+                telepathBadgesSize = nil
+                if let telepathBadgesView = self.telepathBadgesView {
+                    self.telepathBadgesView = nil
+                    telepathBadgesView.removeFromSuperview()
+                }
+            }
             
             let maxTitleWidth = availableSize.width - titleLeftIconsWidth - titleRightIconsWidth - containerSideInset * 2.0
             
@@ -1583,6 +1627,17 @@ public final class ChatTitleComponent: Component {
                 transition.setAlpha(view: statusIconView, alpha: 1.0)
                 transition.setScale(view: statusIconView, scale: 1.0)
                 nextRightIconX += statusIconsSpacing + statusIconSize.width
+            }
+            
+            // Telepath
+            if let telepathBadgesSize, let telepathBadgesView = self.telepathBadgesView {
+                let telepathBadgesFrame = CGRect(origin: CGPoint(x: nextRightIconX + statusIconsSpacing, y: titleFrame.minY), size: telepathBadgesSize)
+                if telepathBadgesView.frame.isEmpty {
+                    telepathBadgesView.frame = telepathBadgesFrame
+                } else {
+                    transition.setFrame(view: telepathBadgesView, frame: telepathBadgesFrame)
+                }
+                nextRightIconX += statusIconsSpacing + telepathBadgesSize.width
             }
             
             if let rightIconSize, let rightIconView = self.rightIcon?.view {

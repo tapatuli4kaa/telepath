@@ -242,8 +242,15 @@ public extension TelepathBadgeStore {
     static func badgeId(peer: EnginePeer?) -> Int64? {
         switch peer {
         case let .user(user):
-            return user.botInfo == nil ? user.id.id._internalGetInt64Value() : nil
+            // A forward's hidden author is a stand-in user outside the cloud's namespace.
+            guard user.botInfo == nil, user.id.namespace == Namespaces.Peer.CloudUser else {
+                return nil
+            }
+            return user.id.id._internalGetInt64Value()
         case let .channel(channel):
+            guard channel.id.namespace == Namespaces.Peer.CloudChannel else {
+                return nil
+            }
             return -1000000000000 - channel.id.id._internalGetInt64Value()
         default:
             return nil

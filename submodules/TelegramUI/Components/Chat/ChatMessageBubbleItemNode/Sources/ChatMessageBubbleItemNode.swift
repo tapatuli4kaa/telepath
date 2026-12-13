@@ -845,6 +845,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     private var ephemeralBadgeIconNode: UIImageView?
 
     private var credibilityIconView: ComponentHostView<Empty>?
+    /// Telepath: the author's badges after the name and its mark (`TelepathBadgeStore`); an answer for the author asks
+    /// for the message to be laid out again.
+    private var telepathBadgesView: TelepathBadgesView?
+    private var telepathBadgesDisposable: Disposable?
     private var credibilityIconComponent: EmojiStatusComponent?
     private var credibilityIconContent: EmojiStatusComponent.Content?
     private var credibilityButtonNode: HighlightTrackingButtonNode?
@@ -1163,6 +1167,15 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             }
             strongSelf.updateAbsoluteRectInternal(rect, within: size)
         }
+        
+        // Telepath
+        self.telepathBadgesDisposable = (TelepathBadgeStore.shared.updated
+        |> deliverOnMainQueue).startStrict(next: { [weak self] userId in
+            guard let self, let item = self.item, let author = item.message.author, TelepathBadgesView.userId(peer: EnginePeer(author)) == userId else {
+                return
+            }
+            item.controllerInteraction.requestMessageUpdate(item.message.id, false, nil)
+        })
     }
         
     required public init?(coder aDecoder: NSCoder) {
@@ -1170,6 +1183,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     }
     
     deinit {
+        // Telepath
+        self.telepathBadgesDisposable?.dispose()
     }
 
     override public func updateTrailingItemSpace(_ height: CGFloat, transition: ContainedViewLayoutTransition) {
@@ -2695,6 +2710,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         }
         
         var currentCredibilityIcon: (EmojiStatusComponent.Content, UIColor?)?
+        // Telepath
+        var telepathBadgeFileIds: [Int64] = []
         // The author's third-party verification icon, drawn left of the name. A channel's own posts carry no badges
         // beside its name (the chat header shows them), so it is the effective author's only.
         var authorVerificationIconFileId: Int64?
@@ -2803,6 +2820,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 // a broadcast channel's own posts above.
                 if effectiveAuthor.id != item.message.id.peerId {
                     authorVerificationIconFileId = effectiveAuthor.verificationIconFileId
+                    // Telepath: the author's badges, after the name.
+                    telepathBadgeFileIds = TelepathBadgesView.fileIds(peer: EnginePeer(effectiveAuthor))
                 }
                 
                 let nameColors: PeerNameColors.Colors
@@ -3166,6 +3185,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     default:
                         credibilityIconWidth += 20.0
                     }
+                }
+                // Telepath: the badges stand after the mark, so whatever follows it on the line follows them too.
+                if !telepathBadgeFileIds.isEmpty {
+                    credibilityIconWidth += 3.0 + TelepathBadgesView.width(count: telepathBadgeFileIds.count, iconSide: 20.0, spacing: 2.0)
                 }
                 
                 let rankBadgeSizeAndApply = rankBadgeLayout(TextNodeLayoutArguments(attributedString: rankBadgeString, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0, maximumNodeWidth - layoutConstants.text.bubbleInsets.left - layoutConstants.text.bubbleInsets.right), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
@@ -4320,6 +4343,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 authorNameColor: authorNameColor,
                 layoutConstants: layoutConstants,
                 currentCredibilityIcon: currentCredibilityIcon,
+                telepathBadgeFileIds: telepathBadgeFileIds,
                 authorVerificationIcon: authorVerificationIcon,
                 rankBadgeNodeSizeApply: rankBadgeNodeSizeApply,
                 ephemeralBadgeNodeSizeApply: ephemeralBadgeNodeSizeApply,
@@ -4405,6 +4429,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         authorNameColor: UIColor?,
         layoutConstants: ChatMessageItemLayoutConstants,
         currentCredibilityIcon: (EmojiStatusComponent.Content, UIColor?)?,
+        telepathBadgeFileIds: [Int64],
         authorVerificationIcon: EmojiStatusComponent.Content?,
         rankBadgeNodeSizeApply: (CGSize, () -> TextNode?, UIColor?),
         ephemeralBadgeNodeSizeApply: (CGSize, CGSize, () -> TextNode?),
@@ -4987,6 +5012,34 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 strongSelf.credibilityHighlightNode = nil
             }
             
+            // Telepath: the author's badges, 3 pt after the mark (or the name).
+            if !telepathBadgeFileIds.isEmpty {
+                let telepathBadgesView: TelepathBadgesView
+                var animateTelepathBadgesFrame = true
+                if let current = strongSelf.telepathBadgesView {
+                    telepathBadgesView = current
+                } else {
+                    animateTelepathBadgesFrame = false
+                    telepathBadgesView = TelepathBadgesView()
+                    strongSelf.telepathBadgesView = telepathBadgesView
+                    strongSelf.clippingNode.view.addSubview(telepathBadgesView)
+                }
+                let badgesSize = telepathBadgesView.update(context: item.context, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadgeFileIds, iconSide: 20.0, spacing: 2.0, placeholderColor: incoming ? item.presentationData.theme.theme.chat.message.incoming.mediaPlaceholderColor : item.presentationData.theme.theme.chat.message.outgoing.mediaPlaceholderColor, themeColor: nameColor.withMultipliedAlpha(0.4), particleColor: nameColor, isVisibleForAnimations: strongSelf.visibilityStatus)
+                var badgesMinX = nameNode.frame.maxX + 3.0
+                if currentCredibilityIcon != nil, let credibilityIconView = strongSelf.credibilityIconView {
+                    badgesMinX = credibilityIconView.frame.maxX + 3.0
+                }
+                let badgesFrame = CGRect(origin: CGPoint(x: badgesMinX, y: nameNode.frame.minY + floor((nameNode.bounds.height - badgesSize.height) / 2.0)), size: badgesSize)
+                if animateTelepathBadgesFrame {
+                    animation.animator.updateFrame(layer: telepathBadgesView.layer, frame: badgesFrame, completion: nil)
+                } else {
+                    telepathBadgesView.frame = badgesFrame
+                }
+            } else if let telepathBadgesView = strongSelf.telepathBadgesView {
+                strongSelf.telepathBadgesView = nil
+                telepathBadgesView.removeFromSuperview()
+            }
+            
             var boostCount: Int = 0
             if incoming {
                 for attribute in item.message.attributes {
@@ -5306,6 +5359,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             strongSelf.nameButtonNode = nil
             strongSelf.nameHighlightNode?.removeFromSupernode()
             strongSelf.nameHighlightNode = nil
+            // Telepath
+            strongSelf.telepathBadgesView?.removeFromSuperview()
+            strongSelf.telepathBadgesView = nil
             strongSelf.credibilityButtonNode?.removeFromSupernode()
             strongSelf.credibilityButtonNode = nil
             strongSelf.credibilityHighlightNode?.removeFromSupernode()
