@@ -18,7 +18,6 @@ import PeerNameColorItem
 import BoostLevelIconComponent
 import PeerInfoData
 import TelegramUIPreferences
-import PresentationDataUtils
 
 private let enabledPublicBioEntities: EnabledEntityTypes = [.allUrl, .mention, .hashtag]
 private let enabledPrivateBioEntities: EnabledEntityTypes = [.internalUrl, .mention, .hashtag]
@@ -421,21 +420,12 @@ func infoItems(
                 }
             }
             
-            // Telepath: under the block with the bio, the user's first badge that has a title: its emoji, the title and
-            // a "more" link explaining what the badge is. What follows starts a block of its own.
+            // Telepath: under the block with the bio, the user's first badge that has a title: its emoji and the title.
+            // What follows starts a block of its own.
             if user.botInfo == nil, let badge = TelepathBadgeStore.shared.badges(userId: user.id.id._internalGetInt64Value())?.first(where: { !($0.title ?? "").isEmpty }), let badgeTitle = badge.title {
-                let telepathStrings = TelepathStrings(presentationData.strings)
                 let attributedPrefix = NSMutableAttributedString(string: "  ")
                 attributedPrefix.addAttribute(ChatTextInputAttributes.customEmoji, value: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: badge.customEmojiFileId, file: nil), range: NSMakeRange(0, 1))
-                let moreUrl = "telepath-badge:more"
-                let text = badgeTitle + " " + telepathStrings.badgeMore
-                let moreRange = (badgeTitle as NSString).length + 1 ..< (text as NSString).length
-                items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemTelepathBadge, text: text, entities: [MessageTextEntity(range: moreRange, type: .TextUrl(url: moreUrl))], attributedPrefix: attributedPrefix, linkAction: { action in
-                    guard case let .tap(url) = action, url == moreUrl, let controller = interaction.getController() else {
-                        return
-                    }
-                    controller.present(textAlertController(context: context, title: badgeTitle, text: telepathStrings.badgeMoreText, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), in: .window(.root))
-                }))
+                items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemTelepathBadge, text: badgeTitle, entities: [], attributedPrefix: attributedPrefix))
                 currentPeerInfoSection = .peerInfoTrailing
             }
 
