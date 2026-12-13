@@ -9,7 +9,7 @@ public enum TelepathOwnBadgesResult {
     case success(TelepathOwnBadgeArrangement, granted: [TelepathBadge])
     /// the request did not get through, or the server did not accept it.
     case failed
-    /// the server holds another key for the account (somebody else arranged its badges first).
+    /// the server could not confirm the account's key (the bot did not hear from the account).
     case otherDevice
 }
 
@@ -19,13 +19,17 @@ public enum TelepathOwnBadgesResult {
 /// every request is signed with the account's own ed25519 key, which each device of the account derives from the
 /// account's access hash for itself: a secret telegram gives only to the account's own sessions (anybody else sees a
 /// different access hash for it). so every device of an account signs with the same key and nobody else can make it.
-/// the server binds the first key that arranges an account's badges to it.
+/// the server takes the key only after telegram itself has said whose it is: the first time, the account sends the
+/// telepath bot a code without showing anything (`bind`).
 public final class TelepathOwnBadges {
     public static let shared = TelepathOwnBadges()
 
     private static let ownPath = "/v1/own"
+    private static let bindStatusPath = "/v1/bind/status"
 
     private let session: URLSession
+    private let lock = NSLock()
+    private var binding = Set<Int64>()
 
     private init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -43,9 +47,8 @@ public final class TelepathOwnBadges {
         self.send(account: account, op: "set", arrangement: arrangement, completion: completion)
     }
 
-    /// binds the account's key on the server as soon as the account has badges, so that nobody can be first to bind
-    /// another key for it: asked at every launch until the server has answered once (one small request, nothing when the
-    /// account has no badges yet).
+    /// confirms the account's key as soon as the account has badges, so that "my badges" opens ready: asked at every
+    /// launch until it has worked once (one small request, nothing when the account has no badges yet).
     public func bindIfNeeded(account: Account) {
         let userId = account.peerId.id._internalGetInt64Value()
         let flagKey = "telepath.badges.bound.\(userId)"
@@ -54,10 +57,9 @@ public final class TelepathOwnBadges {
         }
         self.send(account: account, op: "get", arrangement: nil, completion: { result in
             switch result {
-            case .success, .otherDevice:
-                // bound, or bound to another key (then only the server's owner can help): nothing more to do here.
+            case .success:
                 UserDefaults.standard.set(true, forKey: flagKey)
-            case .failed:
+            case .failed, .otherDevice:
                 break
             }
         })
@@ -82,11 +84,132 @@ public final class TelepathOwnBadges {
                 completion(.failed)
                 return
             }
-            self.send(key: key, userId: userId, op: op, arrangement: arrangement, completion: completion)
+            self.post(key: key, userId: userId, op: op, arrangement: arrangement, completion: { [weak self] status, data in
+                guard let self else {
+                    return
+                }
+                if status == 401 {
+                    // the key is not confirmed yet: confirm it through the bot, then ask once more.
+                    self.bind(account: account, key: key, userId: userId, completion: { [weak self] bound in
+                        guard let self, bound else {
+                            completion(.failed)
+                            return
+                        }
+                        self.post(key: key, userId: userId, op: op, arrangement: arrangement, completion: { status, data in
+                            completion(TelepathOwnBadges.result(status: status, data: data))
+                        })
+                    })
+                } else {
+                    completion(TelepathOwnBadges.result(status: status, data: data))
+                }
+            })
         })
     }
 
-    private func send(key: Curve25519.Signing.PrivateKey, userId: Int64, op: String, arrangement: TelepathOwnBadgeArrangement?, completion: @escaping (TelepathOwnBadgesResult) -> Void) {
+    private static func result(status: Int, data: Data?) -> TelepathOwnBadgesResult {
+        if status == 401 || status == 409 {
+            return .otherDevice
+        }
+        guard status == 200, let data, let result = TelepathOwnBadges.parse(data: data) else {
+            return .failed
+        }
+        return result
+    }
+
+    /// confirms the account's key: asks the server for a code, sends "/start <code>" to the telepath bot from the account
+    /// (telegram then tells the bot who sent it, which is what the server trusts), waits for the server to say the key is
+    /// bound, and deletes the chat with the bot, so the person sees nothing of it. one at a time per account.
+    private func bind(account: Account, key: Curve25519.Signing.PrivateKey, userId: Int64, completion: @escaping (Bool) -> Void) {
+        self.lock.lock()
+        if self.binding.contains(userId) {
+            self.lock.unlock()
+            completion(false)
+            return
+        }
+        self.binding.insert(userId)
+        self.lock.unlock()
+        let finish: (Bool) -> Void = { [weak self] bound in
+            if let self {
+                self.lock.lock()
+                self.binding.remove(userId)
+                self.lock.unlock()
+            }
+            completion(bound)
+        }
+
+        self.post(key: key, userId: userId, op: "bind", arrangement: nil, completion: { [weak self] status, data in
+            guard let self, status == 200, let data, let answer = try? JSONDecoder().decode(BindAnswer.self, from: data) else {
+                finish(false)
+                return
+            }
+            let engine = TelegramEngine(account: account)
+            let _ = (engine.peers.resolvePeerByName(name: answer.bot, referrer: nil)
+            |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
+                switch result {
+                case .progress:
+                    return .complete()
+                case let .result(peer):
+                    return .single(peer)
+                }
+            }
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { [weak self] peer in
+                guard let self, let peer, case .user = peer else {
+                    finish(false)
+                    return
+                }
+                let botPeerId = peer.id
+                let _ = engine.messages.requestStartBot(botPeerId: botPeerId, payload: answer.code).start()
+                self.waitForBinding(code: answer.code, attempt: 0, completion: { bound in
+                    // the chat with the bot goes away either way: it was only ever the account's word to the bot.
+                    Queue.mainQueue().after(1.0, {
+                        let _ = engine.peers.removePeerChat(peerId: botPeerId, reportChatSpam: false, deleteGloballyIfPossible: true).start()
+                    })
+                    finish(bound)
+                })
+            })
+        })
+    }
+
+    private func waitForBinding(code: String, attempt: Int, completion: @escaping (Bool) -> Void) {
+        if attempt >= 20 {
+            completion(false)
+            return
+        }
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: ["code": code], options: []), let request = TelepathServerClient.request(path: TelepathOwnBadges.bindStatusPath, method: "POST", body: bodyData) else {
+            completion(false)
+            return
+        }
+        Queue.concurrentDefaultQueue().after(1.0, { [weak self] in
+            guard let self else {
+                return
+            }
+            let task = self.session.dataTask(with: request, completionHandler: { [weak self] data, response, _ in
+                guard let self else {
+                    return
+                }
+                if (response as? HTTPURLResponse)?.statusCode == 200, let data, let answer = try? JSONDecoder().decode(BindStatus.self, from: data), answer.bound {
+                    completion(true)
+                } else if (response as? HTTPURLResponse)?.statusCode == 404 {
+                    completion(false)
+                } else {
+                    self.waitForBinding(code: code, attempt: attempt + 1, completion: completion)
+                }
+            })
+            task.resume()
+        })
+    }
+
+    private struct BindAnswer: Decodable {
+        let code: String
+        let bot: String
+    }
+
+    private struct BindStatus: Decodable {
+        let bound: Bool
+    }
+
+    private func post(key: Curve25519.Signing.PrivateKey, userId: Int64, op: String, arrangement: TelepathOwnBadgeArrangement?, completion: @escaping (Int, Data?) -> Void) {
         var payload: [String: Any] = [
             "v": 1,
             "pub": key.publicKey.rawRepresentation.base64EncodedString(),
@@ -109,7 +232,7 @@ public final class TelepathOwnBadges {
             payload["arrangement"] = encoded
         }
         guard let payloadData = try? JSONSerialization.data(withJSONObject: payload, options: []), let signature = try? key.signature(for: payloadData) else {
-            completion(.failed)
+            completion(0, nil)
             return
         }
         let body: [String: Any] = [
@@ -117,23 +240,11 @@ public final class TelepathOwnBadges {
             "sig": signature.base64EncodedString()
         ]
         guard let bodyData = try? JSONSerialization.data(withJSONObject: body, options: []), let request = TelepathServerClient.request(path: TelepathOwnBadges.ownPath, method: "POST", body: bodyData) else {
-            completion(.failed)
+            completion(0, nil)
             return
         }
         let task = self.session.dataTask(with: request, completionHandler: { data, response, _ in
-            guard let httpResponse = response as? HTTPURLResponse else {
-                completion(.failed)
-                return
-            }
-            if httpResponse.statusCode == 409 {
-                completion(.otherDevice)
-                return
-            }
-            guard httpResponse.statusCode == 200, let data, let result = TelepathOwnBadges.parse(data: data) else {
-                completion(.failed)
-                return
-            }
-            completion(result)
+            completion((response as? HTTPURLResponse)?.statusCode ?? 0, data)
         })
         task.resume()
     }

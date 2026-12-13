@@ -21,13 +21,15 @@ service only) and the key in /etc/telepath-badges/signing.key.
 
 "my badges": a person arranges the badges they were given (which side of the
 name, the order, hidden ones, whose title the profile shows) from the app
-(POST /v1/own), signed with the account's own ed25519 key. every device of the
-account derives that key from the access hash telegram gives the account for
-itself, which nobody else gets, so all its devices share the key and no one
-else can make it. the first key that arranges an account's badges is bound to
-it; `reset-owner <user id>` drops the binding. an arrangement can only reorder
-or hide what was granted, never add a badge or change a title. bindings and
-arrangements live in own.json, written by the service.
+(POST /v1/own), signed with the account's own ed25519 key, which every device
+of the account derives alike. the server takes the key only once telegram
+itself has said whose it is: the app asks for a code (POST /v1/bind/begin,
+signed), sends "/start <code>" to the telepath bot from the account without
+showing anything, and the bot, which telegram tells who wrote, binds the key
+to that account, deletes the message and says nothing; the app deletes the
+chat. an arrangement can only reorder or hide what was granted, never add a
+badge or change a title. bindings and arrangements live in own.json, written
+by the service; the bot token is in /etc/telepath-badges/bot.token.
 
 every request must carry X-Telepath-Client: "<unix time>.<hex hmac-sha256>"
 over "<time>\n<method>\n<path>" with the client key in
@@ -42,11 +44,14 @@ import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 import tempfile
 import threading
 import time
+import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from cryptography.hazmat.primitives import serialization
@@ -64,6 +69,8 @@ MAX_ITEMS = 6
 SERVICE_GROUP = "telepath-badges"
 KEY_RE = re.compile(r"^[0-9a-f]{64}$")
 OWN_PATH = os.path.join(DATA_DIR, "own.json")
+BOT_TOKEN_PATH = os.environ.get("TELEPATH_BADGES_BOT_TOKEN", "/etc/telepath-badges/bot.token")
+BIND_TTL = 120
 CLIENT_KEY_PATH = os.environ.get("TELEPATH_BADGES_CLIENT_KEY", "/etc/telepath-badges/client.key")
 CLOCK_SKEW = 300
 MAX_BODY = 8192
@@ -184,6 +191,7 @@ class Own:
         self.lock = threading.Lock()
         self.data = load_own()
         self.nonces = {}
+        self.pending = {}
 
     def save(self):
         save_own(self.data)
@@ -192,24 +200,51 @@ class Own:
         with self.lock:
             return self.data["arrangements"].get(str(user_id))
 
-    def check(self, user_id, pub, ts, nonce):
-        """"ok" when `pub` is the account's key (binding it if none is yet), "other" when another key is bound, None for
-        a stale or repeated request."""
+    def fresh(self, pub, ts, nonce):
+        """whether a signed request is recent and has not been seen before."""
         now = time.time()
         with self.lock:
             if abs(now - ts) > CLOCK_SKEW:
-                return None
+                return False
             for key in [k for k, t in self.nonces.items() if now - t > 2 * CLOCK_SKEW]:
                 del self.nonces[key]
             if (pub, nonce) in self.nonces:
-                return None
+                return False
             self.nonces[(pub, nonce)] = now
-            owner = self.data["owners"].get(str(user_id))
-            if owner is None:
-                self.data["owners"][str(user_id)] = pub
-                self.save()
-                return "ok"
-            return "ok" if owner == pub else "other"
+            return True
+
+    def is_bound(self, user_id, pub):
+        with self.lock:
+            return self.data["owners"].get(str(user_id)) == pub
+
+    def begin(self, user_id, pub):
+        now = time.time()
+        with self.lock:
+            for code in [c for c, p in self.pending.items() if now - p["created"] > BIND_TTL]:
+                del self.pending[code]
+            if len(self.pending) > 500:
+                return None
+            code = "tp_" + secrets.token_urlsafe(24)
+            self.pending[code] = {"user": str(user_id), "pub": pub, "created": now, "bound": False}
+            return code
+
+    def confirm(self, code, sender_id):
+        """binds the code's key when telegram says the code came from the account it was asked for."""
+        with self.lock:
+            entry = self.pending.get(code)
+            if entry is None or time.time() - entry["created"] > BIND_TTL or entry["user"] != str(sender_id):
+                return False
+            entry["bound"] = True
+            self.data["owners"][entry["user"]] = entry["pub"]
+            self.save()
+            return True
+
+    def status(self, code):
+        with self.lock:
+            entry = self.pending.get(code)
+            if entry is None or time.time() - entry["created"] > BIND_TTL:
+                return None
+            return entry["bound"]
 
     def store(self, user_id, arrangement):
         with self.lock:
@@ -284,11 +319,66 @@ def clean_arrangement(raw, items):
     return result
 
 
+class Bot:
+    """the telepath bot: binds a key when an account sends it "/start <code>", then deletes that message. it never
+    writes anything itself."""
+
+    def __init__(self, token, own):
+        self.token = token
+        self.own = own
+        self.username = None
+
+    def call(self, method, params, timeout=10):
+        data = urllib.parse.urlencode(params).encode()
+        url = "https://api.telegram.org/bot%s/%s" % (self.token, method)
+        with urllib.request.urlopen(url, data=data, timeout=timeout) as response:
+            answer = json.load(response)
+        if not answer.get("ok"):
+            raise RuntimeError(answer.get("description", "telegram error"))
+        return answer["result"]
+
+    def run(self):
+        offset = 0
+        while True:
+            try:
+                if self.username is None:
+                    self.username = self.call("getMe", {})["username"]
+                updates = self.call("getUpdates", {"offset": offset, "timeout": 50, "allowed_updates": '["message"]'}, timeout=60)
+                for update in updates:
+                    offset = max(offset, update["update_id"] + 1)
+                    self.handle(update.get("message") or {})
+            except Exception as error:
+                print("bot:", type(error).__name__, file=sys.stderr, flush=True)
+                time.sleep(5)
+
+    def handle(self, message):
+        chat = message.get("chat") or {}
+        sender = message.get("from") or {}
+        parts = (message.get("text") or "").split()
+        if chat.get("type") != "private" or sender.get("is_bot") or not sender.get("id"):
+            return
+        if len(parts) == 2 and parts[0] == "/start" and parts[1].startswith("tp_"):
+            self.own.confirm(parts[1], sender["id"])
+            try:
+                self.call("deleteMessage", {"chat_id": chat["id"], "message_id": message["message_id"]})
+            except Exception:
+                pass
+
+
 def serve():
     key = load_key()
     index = Index()
     own = Own()
     client_key = load_client_key()
+    bot = None
+    try:
+        with open(BOT_TOKEN_PATH, encoding="utf-8") as f:
+            token = f.read().strip()
+        if token:
+            bot = Bot(token, own)
+            threading.Thread(target=bot.run, daemon=True).start()
+    except FileNotFoundError:
+        pass
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "telepath"
@@ -338,6 +428,13 @@ def serve():
                 return
             if path == "v1/own":
                 self.own_request(body)
+            elif path == "v1/bind/status":
+                code = body.get("code")
+                state = own.status(code) if isinstance(code, str) else None
+                if state is None:
+                    self.reply(404)
+                else:
+                    self.reply(200, {"bound": state})
             else:
                 self.reply(404)
 
@@ -362,12 +459,21 @@ def serve():
             if not items:
                 self.reply(404)
                 return
-            verdict = own.check(user, pub, ts, nonce)
-            if verdict is None:
+            if not own.fresh(pub, ts, nonce):
                 self.reply(403)
                 return
-            if verdict == "other":
-                self.reply(409)
+            if op == "bind":
+                if bot is None or bot.username is None:
+                    self.reply(503)
+                    return
+                code = own.begin(user, pub)
+                if code is None:
+                    self.reply(503)
+                else:
+                    self.reply(200, {"code": code, "bot": bot.username})
+                return
+            if not own.is_bound(user, pub):
+                self.reply(401)
                 return
             if op == "set":
                 arrangement = clean_arrangement(payload.get("arrangement"), items)
