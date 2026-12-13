@@ -185,7 +185,7 @@ private final class TelepathTabsPreviewItemNode: ListViewItemNode {
     }
 
     func asyncLayout() -> (_ item: TelepathTabsPreviewItem, _ params: ListViewItemLayoutParams, _ neighbors: ItemListNeighbors) -> (ListViewItemNodeLayout, () -> Void) {
-        return { item, params, neighbors in
+        return { [weak self] item, params, neighbors in
             let contentHeight: CGFloat = 112.0
             let insets = itemListNeighborsGroupedInsets(neighbors, params)
             let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: contentHeight), insets: insets)
@@ -375,7 +375,7 @@ private final class TelepathFoldersPreviewItemNode: ListViewItemNode {
     }
 
     func asyncLayout() -> (_ item: TelepathFoldersPreviewItem, _ params: ListViewItemLayoutParams, _ neighbors: ItemListNeighbors) -> (ListViewItemNodeLayout, () -> Void) {
-        return { item, params, neighbors in
+        return { [weak self] item, params, neighbors in
             let contentHeight: CGFloat = 122.0
             let insets = itemListNeighborsGroupedInsets(neighbors, params)
             let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: contentHeight), insets: insets)

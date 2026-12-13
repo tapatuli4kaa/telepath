@@ -262,7 +262,7 @@ private final class TelepathQuickReactionsPreviewItemNode: ListViewItemNode {
         let currentMessageNode = self.messageNode
         var currentBackgroundNode = self.backgroundNode
 
-        return { item, params, neighbors in
+        return { [weak self] item, params, neighbors in
             let presentationData = item.presentationData
             let theme = presentationData.theme
 

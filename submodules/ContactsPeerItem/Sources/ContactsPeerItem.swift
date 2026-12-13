@@ -746,8 +746,9 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             guard let self, let layoutParams = self.layoutParams, case let .peer(peer, _) = layoutParams.0.peer, TelepathBadgesView.userId(peer: peer) == userId else {
                 return
             }
+            // apply() only prepares the update: its second closure lays the row out.
             let (_, apply) = self.asyncLayout()(layoutParams.0, layoutParams.1, layoutParams.2, layoutParams.3, layoutParams.4, layoutParams.5)
-            let _ = apply()
+            apply().1(false, false)
         })
         
         self.containerNode.activated = { [weak self] gesture, _ in
