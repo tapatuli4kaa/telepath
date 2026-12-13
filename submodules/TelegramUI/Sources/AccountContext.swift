@@ -394,6 +394,8 @@ public final class AccountContextImpl: AccountContext {
         let cacheStorageBox = self.account.postbox.mediaBox.cacheStorageBox
         // Telepath: clear the cache written at half the frame rate (LottieAnimationCache).
         telepathClearAnimationCacheIfNeeded(path: self.engine.resources.mediaBasePath + "/animation-cache")
+        // Telepath: the account's badge key, bound on the server before anybody else can bind one ("my badges").
+        TelepathOwnBadges.shared.bindIfNeeded(account: self.account)
         self.animationCache = DCTAnimationCacheImpl(basePath: self.engine.resources.mediaBasePath + "/animation-cache", allocateTempFile: {
             return EngineTempBox.shared.tempFile(fileName: "file").path
         }, updateStorageStats: { path, size in

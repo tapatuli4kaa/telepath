@@ -43,6 +43,26 @@ public final class TelepathOwnBadges {
         self.send(account: account, op: "set", arrangement: arrangement, completion: completion)
     }
 
+    /// binds the account's key on the server as soon as the account has badges, so that nobody can be first to bind
+    /// another key for it: asked at every launch until the server has answered once (one small request, nothing when the
+    /// account has no badges yet).
+    public func bindIfNeeded(account: Account) {
+        let userId = account.peerId.id._internalGetInt64Value()
+        let flagKey = "telepath.badges.bound.\(userId)"
+        if UserDefaults.standard.bool(forKey: flagKey) {
+            return
+        }
+        self.send(account: account, op: "get", arrangement: nil, completion: { result in
+            switch result {
+            case .success, .otherDevice:
+                // bound, or bound to another key (then only the server's owner can help): nothing more to do here.
+                UserDefaults.standard.set(true, forKey: flagKey)
+            case .failed:
+                break
+            }
+        })
+    }
+
     /// the account's key, or nil while its own user (with its access hash) is not known yet.
     private static func accountKey(userId: Int64, accessHash: Int64) -> Curve25519.Signing.PrivateKey? {
         let seed = SHA256.hash(data: Data("telepath-own-key-v1:\(userId):\(accessHash)".utf8))
