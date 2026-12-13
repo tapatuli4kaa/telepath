@@ -1665,6 +1665,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     private let telepathSwipeSettingsDisposable = MetaDisposable()
     // Telepath: the row's user's badges after the title, and a relayout once they arrive.
     private var telepathBadgesView: TelepathBadgesView?
+    // Telepath: the badges placed before the title.
+    private var telepathLeftBadgesView: TelepathBadgesView?
     private var telepathBadgesUserId: Int64?
     private let telepathBadgesDisposable = MetaDisposable()
     private var telepathRevealOptions: (left: [ItemListRevealOption], right: [ItemListRevealOption]) = ([], [])
@@ -2867,6 +2869,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             // Telepath: the user whose badges the row shows (a private chat's), and the badges known now.
             var telepathBadgesUserId: Int64?
             var telepathBadgeFileIds: [Int64] = []
+            // Telepath: the `.left` badges, before the title (`telepathBadgeFileIds` are the `.right` ones).
+            var telepathLeftBadgeFileIds: [Int64] = []
             var currentSecretIconImage: UIImage?
             var currentMessageTypeIcon: UIImage?
             var currentMessageTypeIconOffset: CGPoint = .zero
@@ -4064,7 +4068,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     if case let .savedMessagesChats(peerId) = item.chatListLocation, peer.id == peerId {
                     } else if peer.id != item.context.account.peerId {
                         telepathBadgesUserId = TelepathBadgesView.userId(peer: peer)
-                        telepathBadgeFileIds = TelepathBadgesView.fileIds(peer: peer)
+                        let telepathBadges = TelepathBadgesView.split(peer: peer)
+                        telepathBadgeFileIds = telepathBadges.right
+                        telepathLeftBadgeFileIds = telepathBadges.left
                     }
                 }
             }
@@ -4074,12 +4080,16 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 currentVerifiedIconContent = nil
                 currentStatusIconContent = nil
                 telepathBadgeFileIds = []
+                telepathLeftBadgeFileIds = []
             }
             if let currentSecretIconImage = currentSecretIconImage {
                 titleIconsWidth += currentSecretIconImage.size.width + 2.0
             }
             
             var titleLeftOffset: CGFloat = 0.0
+            // Telepath: the `.left` badges lead the title, before a verification icon drawn there.
+            let telepathLeftBadgesWidth: CGFloat = telepathLeftBadgeFileIds.isEmpty ? 0.0 : (TelepathBadgesView.width(count: telepathLeftBadgeFileIds.count, iconSide: 20.0, spacing: 2.0) + 4.0)
+            titleLeftOffset += telepathLeftBadgesWidth
             if let currentVerifiedIconContent {
                 if case .animation = currentVerifiedIconContent {
                     titleLeftOffset += 19.0
@@ -5931,7 +5941,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         let iconOrigin: CGFloat
                         if case .animation = currentVerifiedIconContent {
                             // In a compact side-list row the inline avatar holds the title's left cutout.
-                            iconOrigin = contentRect.origin.x + (item.isSideListCompactPeerRow ? 22.0 : 0.0)
+                            // Telepath: after the `.left` badges.
+                            iconOrigin = contentRect.origin.x + (item.isSideListCompactPeerRow ? 22.0 : 0.0) + telepathLeftBadgesWidth
                         } else {
                             iconOrigin = nextTitleIconOrigin
                         }
@@ -5950,7 +5961,24 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         verifiedIconView.removeFromSuperview()
                     }
 
-                    // Telepath: the user's badges after the title's marks.
+                    // Telepath: the user's `.left` badges where the title starts.
+                    if !telepathLeftBadgeFileIds.isEmpty {
+                        let telepathLeftBadgesView: TelepathBadgesView
+                        if let current = strongSelf.telepathLeftBadgesView {
+                            telepathLeftBadgesView = current
+                        } else {
+                            telepathLeftBadgesView = TelepathBadgesView()
+                            strongSelf.telepathLeftBadgesView = telepathLeftBadgesView
+                            strongSelf.mainContentContainerNode.view.addSubview(telepathLeftBadgesView)
+                        }
+                        let leftBadgesSize = telepathLeftBadgesView.update(context: item.context, animationCache: item.interaction.animationCache, animationRenderer: item.interaction.animationRenderer, fileIds: telepathLeftBadgeFileIds, iconSide: 20.0, spacing: 2.0, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, particleColor: item.presentationData.theme.list.itemAccentColor, isVisibleForAnimations: strongSelf.visibilityStatus && item.context.sharedContext.energyUsageSettings.loopEmoji)
+                        transition.updateFrame(view: telepathLeftBadgesView, frame: CGRect(origin: CGPoint(x: contentRect.origin.x + (item.isSideListCompactPeerRow ? 22.0 : 0.0), y: floorToScreenPixels(titleFrame.maxY - lastLineRect.height * 0.5 - leftBadgesSize.height / 2.0) - UIScreenPixel), size: leftBadgesSize))
+                    } else if let telepathLeftBadgesView = strongSelf.telepathLeftBadgesView {
+                        strongSelf.telepathLeftBadgesView = nil
+                        telepathLeftBadgesView.removeFromSuperview()
+                    }
+
+                    // Telepath: the user's `.right` badges after the title's marks.
                     strongSelf.telepathBadgesUserId = telepathBadgesUserId
                     if !telepathBadgeFileIds.isEmpty {
                         let telepathBadgesView: TelepathBadgesView

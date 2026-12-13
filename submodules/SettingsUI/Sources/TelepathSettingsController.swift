@@ -11,7 +11,7 @@ import AccountContext
 import UndoUI
 import QuickReactionSetupController
 
-// Telepath's settings: a main page with the feature groups, without icons. Every page is a
+// Telepath's settings: a main page with the feature groups, with icons. Every page is a
 // list of plain rows (`TelepathSettingsRow`) built from the current values; a row's id says what it does.
 
 private enum TelepathSettingsRow: Equatable {
@@ -20,6 +20,8 @@ private enum TelepathSettingsRow: Equatable {
     /// A value picked by tapping through the options.
     case choice(String, String)
     case link(String)
+    // Telepath: a link with an icon of the app's bundle (`telepathMenuIcon`) and a value on its right.
+    case iconLink(String, icon: String, label: String)
     /// Telepath: a button that does something at once, in the accent colour.
     case action(String)
     case info(String)
@@ -66,6 +68,10 @@ private struct TelepathSettingsEntry: ItemListNodeEntry {
             })
         case let .link(title):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: {
+                arguments.select(id)
+            })
+        case let .iconLink(title, icon, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: telepathMenuIcon(icon, theme: presentationData.theme), title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 arguments.select(id)
             })
         case let .action(title):
@@ -202,12 +208,15 @@ public func telepathSettingsController(context: AccountContext) -> ViewControlle
     return telepathSettingsPageController(context: context, page: { push in
         return TelepathSettingsPage(title: { $0.settingsTitle }, entries: { strings, _ in
             var b = TelepathSettingsBuilder()
+            // Telepath: the feature groups with their icons.
             b.header(strings.settingsFunctionsHeader)
-            b.add(id: b.id(1), .link(strings.settingsAccounts))
-            b.add(id: b.id(2), .link(strings.settingsMessages))
-            b.add(id: b.id(3), .link(strings.settingsAppearance))
-            b.add(id: b.id(4), .link(strings.settingsSettings))
+            b.add(id: b.id(1), .iconLink(strings.settingsAccounts, icon: "TelepathMenuAccounts", label: ""))
+            b.add(id: b.id(2), .iconLink(strings.settingsMessages, icon: "TelepathMenuMessages", label: ""))
+            b.add(id: b.id(3), .iconLink(strings.settingsAppearance, icon: "TelepathMenuAppearance", label: ""))
+            b.add(id: b.id(4), .iconLink(strings.settingsSettings, icon: "TelepathMenuSettings", label: ""))
             b.header(strings.settingsAboutHeader)
+            // Telepath: the channel with telepath's news, before the version (the version keeps its row id).
+            b.add(id: b.id(2), .iconLink(strings.settingsChannel, icon: "TelepathMenuChannel", label: "@\(telepathChannelUsername)"))
             let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
             let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
             b.add(id: b.id(1), .info(strings.settingsVersion(version, build)))
@@ -223,6 +232,8 @@ public func telepathSettingsController(context: AccountContext) -> ViewControlle
                 push(telepathAppearanceController(context: context))
             case 4:
                 push(telepathAppSettingsController(context: context))
+            case 102:
+                telepathOpenChannel(context: context)
             default:
                 break
             }
@@ -230,29 +241,159 @@ public func telepathSettingsController(context: AccountContext) -> ViewControlle
     })
 }
 
+/// telepath's news channel, on the main page's about section.
+private let telepathChannelUsername = "telepathupdates"
+
+/// resolves the channel by its username and opens its chat, as settings open telegram's tips channel.
+private func telepathOpenChannel(context: AccountContext) {
+    let _ = (context.engine.peers.resolvePeerByName(name: telepathChannelUsername, referrer: nil)
+    |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
+        guard case let .result(result) = result else {
+            return .complete()
+        }
+        return .single(result)
+    }
+    |> deliverOnMainQueue).startStandalone(next: { peer in
+        guard let peer, let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController else {
+            return
+        }
+        context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer)))
+    })
+}
+
 // MARK: - Accounts
 
+/// the coverings a profile value cycles through when its row is tapped: off, then (where the row can be left out)
+/// full, then spoiler, screen capture, and both.
+private func telepathProfileCoverings(allowsFull: Bool) -> [TelepathProfileCovering] {
+    var result: [TelepathProfileCovering] = [TelepathProfileCovering(full: false, spoiler: false, onCapture: false)]
+    if allowsFull {
+        result.append(TelepathProfileCovering(full: true, spoiler: false, onCapture: false))
+    }
+    result.append(TelepathProfileCovering(full: false, spoiler: true, onCapture: false))
+    result.append(TelepathProfileCovering(full: false, spoiler: false, onCapture: true))
+    result.append(TelepathProfileCovering(full: false, spoiler: true, onCapture: true))
+    return result
+}
+
+private func telepathProfileCoveringTitle(_ covering: TelepathProfileCovering, strings: TelepathStrings) -> String {
+    if covering.full {
+        return strings.accountsCoveringFull
+    }
+    var parts: [String] = []
+    if covering.spoiler {
+        parts.append(strings.accountsCoveringSpoiler)
+    }
+    if covering.onCapture {
+        parts.append(strings.accountsCoveringCapture)
+    }
+    if parts.isEmpty {
+        return strings.accountsCoveringOff
+    }
+    return parts.joined(separator: ", ")
+}
+
+/// the row id of a covering choice: my profile's in section 3, other profiles' in section 4.
+private func telepathProfileCoveringRowId(_ field: TelepathProfileField, own: Bool) -> Int32 {
+    let index: Int32
+    switch field {
+    case .phone:
+        index = 1
+    case .id:
+        index = 2
+    case .usernames:
+        index = 3
+    }
+    return (own ? 300 : 400) + index
+}
+
+private func telepathCycleProfileCovering(_ field: TelepathProfileField, own: Bool) {
+    let options = telepathProfileCoverings(allowsFull: !own || field == .phone)
+    let current = TelepathFlags.profileCovering(field, own: own)
+    let index = options.firstIndex(of: current) ?? -1
+    TelepathFlags.setProfileCovering(field, own: own, options[(index + 1) % options.count])
+}
+
+// telepath: the accounts page: adding accounts past the limit, notifications per account, what profiles show
+// (ids, data centers, mutual contacts, join dates) and which of their values are kept out of sight.
 private func telepathAccountsController(context: AccountContext) -> ViewController {
-    return telepathSettingsPageController(context: context, page: { _ in
+    return telepathSettingsPageController(context: context, page: { push in
         return TelepathSettingsPage(title: { $0.settingsAccounts }, entries: { strings, _ in
             var b = TelepathSettingsBuilder()
+            b.header(strings.accountsHeader)
+            b.add(id: b.id(1), .toggle(strings.accountsUnlimited, TelepathFlags.unlimitedAccounts, enabled: true))
+            b.add(id: b.id(2), .link(strings.accountsNotifications))
+            b.add(id: b.id(3), .info(strings.accountsUnlimitedInfo))
+
             b.header(strings.settingsProfilesHeader)
-            b.add(id: b.id(1), .toggle(strings.settingsShowIds, TelepathSettings.showPeerIds, enabled: true))
-            b.add(id: b.id(2), .info(strings.settingsShowIdsInfo))
+            let showIds = TelepathSettings.showPeerIds
+            b.add(id: b.id(1), .toggle(strings.settingsShowIds, showIds, enabled: true))
+            if showIds {
+                b.add(id: b.id(2), .toggle(strings.accountsShowDataCenter, TelepathFlags.showDataCenter, enabled: true))
+                if TelepathFlags.showDataCenter {
+                    b.add(id: b.id(3), .toggle(strings.accountsDataCenterWithId, TelepathFlags.showDataCenterWithId, enabled: true))
+                }
+            }
+            b.add(id: b.id(4), .toggle(strings.accountsMutualContact, TelepathFlags.showMutualContact, enabled: true))
+            b.add(id: b.id(5), .info(strings.accountsProfileInfoInfo))
+
             b.header(strings.settingsGroupsHeader)
             b.add(id: b.id(1), .toggle(strings.settingsJoinDates, TelepathSettings.showJoinDates, enabled: true))
             b.add(id: b.id(2), .info(strings.settingsJoinDatesInfo))
+
+            // with ids not shown there is no id row to cover.
+            b.header(strings.accountsMyProfileHeader)
+            b.add(id: telepathProfileCoveringRowId(.phone, own: true), .choice(strings.accountsHidePhone, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.phone, own: true), strings: strings)))
+            if showIds {
+                b.add(id: telepathProfileCoveringRowId(.id, own: true), .choice(strings.accountsHideId, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.id, own: true), strings: strings)))
+            }
+            b.add(id: telepathProfileCoveringRowId(.usernames, own: true), .choice(strings.accountsHideUsernames, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.usernames, own: true), strings: strings)))
+            b.add(id: b.id(4), .toggle(strings.accountsHideBalance, TelepathFlags.hideMyProfileVisualBalance, enabled: true))
+            b.add(id: b.id(5), .info(strings.accountsMyProfileInfo))
+
+            b.header(strings.accountsOtherProfilesHeader)
+            b.add(id: telepathProfileCoveringRowId(.phone, own: false), .choice(strings.accountsHidePhone, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.phone, own: false), strings: strings)))
+            if showIds {
+                b.add(id: telepathProfileCoveringRowId(.id, own: false), .choice(strings.accountsHideId, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.id, own: false), strings: strings)))
+            }
+            b.add(id: telepathProfileCoveringRowId(.usernames, own: false), .choice(strings.accountsHideUsernames, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.usernames, own: false), strings: strings)))
+            b.add(id: b.id(4), .toggle(strings.accountsHideBalance, TelepathFlags.hideOtherProfilesVisualBalance, enabled: true))
+            b.add(id: b.id(5), .info(strings.accountsOtherProfilesInfo))
             return b.entries
         }, toggle: { id, value in
             switch id {
             case 1:
-                TelepathSettings.showPeerIds = value
+                TelepathFlags.unlimitedAccounts = value
             case 101:
+                TelepathSettings.showPeerIds = value
+            case 102:
+                TelepathFlags.showDataCenter = value
+            case 103:
+                TelepathFlags.showDataCenterWithId = value
+            case 104:
+                TelepathFlags.showMutualContact = value
+            case 201:
                 TelepathSettings.showJoinDates = value
+            case 304:
+                TelepathFlags.hideMyProfileVisualBalance = value
+            case 404:
+                TelepathFlags.hideOtherProfilesVisualBalance = value
             default:
                 break
             }
-        }, select: { _ in
+        }, select: { id in
+            if id == 2 {
+                push(telepathAccountNotificationsController(context: context))
+                return
+            }
+            for own in [true, false] {
+                for field in TelepathProfileField.allCases {
+                    if telepathProfileCoveringRowId(field, own: own) == id {
+                        telepathCycleProfileCovering(field, own: own)
+                        return
+                    }
+                }
+            }
         })
     })
 }
@@ -370,11 +511,15 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             b.add(id: b.id(1), .link(strings.appearanceStickersAndEmoji))
             b.add(id: b.id(2), .toggle(strings.appearanceChatSnowfall, TelepathFlags.chatSnowfall, enabled: true))
             b.add(id: b.id(3), .link(strings.appearanceChatsAndChannels))
+            // Telepath: which rows telegram's settings screen shows.
+            b.add(id: b.id(4), .iconLink(strings.settingsMenu, icon: "TelepathMenuSettings", label: ""))
 
             // Last, so the sections above keep their row ids.
             b.header(strings.appearanceBadgesHeader)
             b.add(id: b.id(1), .toggle(strings.appearanceShowBadges, TelepathFlags.showBadges, enabled: true))
             b.add(id: b.id(2), .toggle(strings.appearanceBadgeParticles, TelepathFlags.badgeParticles, enabled: TelepathFlags.showBadges))
+            // Telepath: how the account's own badges are arranged (`TelepathMyBadgesController.swift`).
+            b.add(id: b.id(3), .link(strings.myBadges))
 
             return b.entries
         }, toggle: { id, value in
@@ -450,6 +595,10 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
                 push(telepathStickersSettingsController(context: context))
             case 603:
                 push(telepathChatsSettingsController(context: context))
+            case 604:
+                push(telepathSettingsMenuController(context: context))
+            case 703:
+                push(telepathMyBadgesController(context: context))
             default:
                 break
             }

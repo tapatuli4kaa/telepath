@@ -90,7 +90,8 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             items[.phone]!.append(PeerInfoScreenActionItem(id: 1, text: "Restore Subscription", action: {
                 interaction.openSettings(.premiumManagement)
             }))
-        } else if settings.suggestPhoneNumberConfirmation, case let .user(peer) = data.peer {
+        } else if settings.suggestPhoneNumberConfirmation, !TelepathFlags.profileCovering(.phone, own: true).full, case let .user(peer) = data.peer {
+            // Telepath: the suggestion spells the number out, so it is left out while the phone is hidden in full.
             let phoneNumber = formatPhoneNumber(context: context, number: peer.phone ?? "")
             items[.phone]!.append(PeerInfoScreenInfoItem(id: 0, title: presentationData.strings.Settings_CheckPhoneNumberTitle(phoneNumber).string, text: .markdown(presentationData.strings.Settings_CheckPhoneNumberText), linkAction: { link in
                 if case .tap = link {
@@ -371,6 +372,16 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         interaction.openSettings(.tips)
     }))
     
+    // Telepath: the rows switched off in telepath ▸ appearance ▸ settings menu.
+    for section in SettingsSection.allCases {
+        items[section] = items[section]?.filter { item in
+            guard let rowId = telepathSettingsMenuRowId(section: section, itemId: item.id) else {
+                return true
+            }
+            return TelepathFlags.showsSettingsRow(rowId)
+        }
+    }
+
     var result: [(AnyHashable, [PeerInfoScreenItem])] = []
     for section in SettingsSection.allCases {
         if let sectionItems = items[section], !sectionItems.isEmpty {
@@ -489,13 +500,16 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
     }
     
     if case let .user(user) = data.peer {
-        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPhoneNumber, label: .text(user.phone.flatMap({ formatPhoneNumber(context: context, number: $0) }) ?? ""), text: presentationData.strings.Settings_PhoneNumber, icon: PresentationResourcesSettings.recentCalls, action: {
+        // Telepath: a label cannot carry a spoiler, so a phone or username kept out of sight (telepath ▸ accounts)
+        // reads "hidden" here; the row still opens the screen where it is changed.
+        let telepathPhoneLabel = TelepathFlags.profileHidesInPlainText(.phone, own: true) ? TelepathStrings(presentationData.strings).hiddenValue : (user.phone.flatMap({ formatPhoneNumber(context: context, number: $0) }) ?? "")
+        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPhoneNumber, label: .text(telepathPhoneLabel), text: presentationData.strings.Settings_PhoneNumber, icon: PresentationResourcesSettings.recentCalls, action: {
             interaction.openSettings(.phoneNumber)
         }))
     }
     var username = ""
     if let addressName = data.peer?.addressName, !addressName.isEmpty {
-        username = "@\(addressName)"
+        username = TelepathFlags.profileHidesInPlainText(.usernames, own: true) ? TelepathStrings(presentationData.strings).hiddenValue : "@\(addressName)"
     }
     items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemUsername, label: .text(username), text: presentationData.strings.Settings_Username, icon: PresentationResourcesSettings.email, action: {
           interaction.openSettings(.username)
@@ -577,6 +591,13 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
         interaction.openSettings(.logout)
     }))
     
+    // Telepath: the explanatory lines under the fields can be switched off (telepath ▸ appearance ▸ settings menu).
+    if !TelepathFlags.showsSettingsRow("profile.descriptions") {
+        for section in Section.allCases {
+            items[section] = items[section]?.filter { !($0 is PeerInfoScreenCommentItem) }
+        }
+    }
+
     var result: [(AnyHashable, [PeerInfoScreenItem])] = []
     for section in Section.allCases {
         if let sectionItems = items[section], !sectionItems.isEmpty {

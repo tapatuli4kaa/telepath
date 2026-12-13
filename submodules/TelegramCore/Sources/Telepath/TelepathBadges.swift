@@ -14,11 +14,19 @@ public struct TelepathBadge: Equatable, Codable {
     public let customEmojiFileId: Int64
     public let placement: Placement
     public let title: String?
+    // optional so that answers cached before it decode.
+    private let desc: Bool?
 
-    public init(customEmojiFileId: Int64, placement: Placement, title: String?) {
+    /// whether the owner chose this badge's title for their profile ("my badges").
+    public var isDescription: Bool {
+        return self.desc ?? false
+    }
+
+    public init(customEmojiFileId: Int64, placement: Placement, title: String?, isDescription: Bool = false) {
         self.customEmojiFileId = customEmojiFileId
         self.placement = placement
         self.title = title
+        self.desc = isDescription ? true : nil
     }
 }
 
@@ -31,7 +39,7 @@ public struct TelepathBadge: Equatable, Codable {
 public final class TelepathBadgeStore {
     public static let shared = TelepathBadgeStore()
 
-    private static let baseUrl = "https://bodya.me/telepath-badges/v1/badge/"
+    private static let lookupPath = "/v1/badge/"
     private static let publicKeyBase64 = "218anCLmf2sccA8+D363vzeSw++PXQD1tbuqw7Mv3ek="
     private static let keyPrefix = "telepath-badge-v1:"
     private static let refreshInterval: Double = 6.0 * 60.0 * 60.0
@@ -47,6 +55,7 @@ public final class TelepathBadgeStore {
             let emoji: String
             let placement: String?
             let title: String?
+            let desc: Bool?
         }
         let v: Int
         let key: String
@@ -62,7 +71,8 @@ public final class TelepathBadgeStore {
     private let lock = NSLock()
     private var entries: [Int64: Entry] = [:]
     private var pending = Set<Int64>()
-    private let updatedPipe = ValuePipe<Int64>()
+    // internal: this device's copy of the account's own arrangement (`TelepathBadgeArrangement.swift`) announces through it too.
+    let updatedPipe = ValuePipe<Int64>()
     private let cacheUrl: URL?
     private let session: URLSession
 
@@ -110,8 +120,26 @@ public final class TelepathBadgeStore {
         })
     }
 
-    /// The badges known for `userId`; nil until they have been asked for. Asks the server when they are missing or stale.
+    /// The badges known for `userId` as they are shown: as the server sent them (which applies an owner's arrangement),
+    /// with this device's copy of the arrangement laid over them for the account's own id, so an edit on the "my badges"
+    /// page shows at once (`TelepathOwnBadgeArrangement`). nil until they have been asked for. Asks the server when they
+    /// are missing or stale.
     public func badges(userId: Int64) -> [TelepathBadge]? {
+        guard let badges = self.serverBadges(userId: userId) else {
+            return nil
+        }
+        return TelepathOwnBadgeArrangementStorage.shared.arranged(badges: badges, userId: userId)
+    }
+
+    /// Asks the server about `userId` again now, keeping what is shown until the answer comes (through `updated` when it
+    /// differs): after the account's own arrangement was saved.
+    public func reload(userId: Int64) {
+        self.request(userId: userId)
+    }
+
+    /// The badges known for `userId` as the server sent them, before any arrangement; nil until they have been asked for.
+    /// Asks the server when they are missing or stale.
+    public func serverBadges(userId: Int64) -> [TelepathBadge]? {
         // Turned off in the appearance settings: none, and nothing is fetched.
         if !TelepathFlags.showBadges {
             return nil
@@ -155,13 +183,13 @@ public final class TelepathBadgeStore {
         self.lock.unlock()
 
         let key = TelepathBadgeStore.lookupKey(userId: userId)
-        guard let url = URL(string: TelepathBadgeStore.baseUrl + key) else {
+        guard let request = TelepathServerClient.request(path: TelepathBadgeStore.lookupPath + key, method: "GET") else {
             self.lock.lock()
             self.pending.remove(userId)
             self.lock.unlock()
             return
         }
-        let task = self.session.dataTask(with: url, completionHandler: { [weak self] data, response, _ in
+        let task = self.session.dataTask(with: request, completionHandler: { [weak self] data, response, _ in
             guard let self else {
                 return
             }
@@ -230,7 +258,7 @@ public final class TelepathBadgeStore {
                 continue
             }
             let placement = item.placement.flatMap(TelepathBadge.Placement.init(rawValue:)) ?? .right
-            badges.append(TelepathBadge(customEmojiFileId: fileId, placement: placement, title: item.title))
+            badges.append(TelepathBadge(customEmojiFileId: fileId, placement: placement, title: item.title, isDescription: item.desc ?? false))
         }
         return (badges, payload.exp)
     }

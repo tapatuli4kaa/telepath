@@ -304,7 +304,13 @@ final class AuthorizedApplicationContext {
         }))
 
         let engine = context.engine
+        // Telepath: an account whose notifications are switched off (telepath ▸ accounts ▸ notifications) still gets
+        // its updates over the connection; they are not shown in the app either.
+        let telepathAccountUserId = context.account.peerId.id._internalGetInt64Value()
         self.notificationMessagesDisposable.set((context.account.stateManager.notificationMessages
+        |> filter { _ in
+            return !TelepathFlags.notificationsDisabledAccounts.contains(telepathAccountUserId)
+        }
         |> mapToSignal { messageList in
             return engine.data.get(EngineDataMap(
                 messageList.compactMap { item -> TelegramEngine.EngineData.Item.Messages.ChatListIndex? in

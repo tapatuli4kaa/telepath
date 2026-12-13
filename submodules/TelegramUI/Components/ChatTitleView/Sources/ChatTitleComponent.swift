@@ -594,6 +594,8 @@ public final class ChatTitleComponent: Component {
         /// Telepath: the peer's badges after the name (`TelepathBadgeStore`), and the id they are stored under; the store's
         /// answer for it lays the title out again.
         private var telepathBadgesView: TelepathBadgesView?
+        /// Telepath: the badges placed before the name, left of its leading icons.
+        private var telepathLeftBadgesView: TelepathBadgesView?
         private var telepathBadgesUserId: Int64?
         private var telepathBadgesDisposable: Disposable?
         
@@ -706,6 +708,8 @@ public final class ChatTitleComponent: Component {
             // Telepath
             var telepathBadgesUserId: Int64?
             var telepathBadgeFileIds: [Int64] = []
+            // Telepath: the `.left` badges (`telepathBadgeFileIds` are the `.right` ones).
+            var telepathLeftBadgeFileIds: [Int64] = []
             var hidesGlass = false
             var isEnabled = true
             switch component.content {
@@ -761,7 +765,8 @@ public final class ChatTitleComponent: Component {
                                 content: .text(component.strings.ChatList_AuthorHidden)
                             )]
                         } else {
-                            if !peerView.isContact, let user = peer as? TelegramUser, !user.flags.contains(.isSupport), user.botInfo == nil, let phone = user.phone, !phone.isEmpty {
+                            // Telepath: a non-contact's number stands in for their name here, unless other people's phones are kept out of sight (telepath ▸ accounts), which a title cannot cover.
+                            if !peerView.isContact, !TelepathFlags.profileHidesInPlainText(.phone, own: false), let user = peer as? TelegramUser, !user.flags.contains(.isSupport), user.botInfo == nil, let phone = user.phone, !phone.isEmpty {
                                 titleSegments = [AnimatedTextComponent.Item(
                                     id: AnyHashable(0),
                                     isUnbreakable: true,
@@ -799,7 +804,9 @@ public final class ChatTitleComponent: Component {
                             }
                             // Telepath: the peer's badges, after the name.
                             telepathBadgesUserId = TelepathBadgesView.userId(peer: EnginePeer(peer))
-                            telepathBadgeFileIds = TelepathBadgesView.fileIds(peer: EnginePeer(peer))
+                            let telepathBadges = TelepathBadgesView.split(peer: EnginePeer(peer))
+                            telepathBadgeFileIds = telepathBadges.right
+                            telepathLeftBadgeFileIds = telepathBadges.left
                         }
                     }
                     if peerView.peerId.namespace == Namespaces.Peer.SecretChat {
@@ -1491,6 +1498,27 @@ public final class ChatTitleComponent: Component {
                     telepathBadgesView.removeFromSuperview()
                 }
             }
+            // Telepath: the `.left` badges, before the name and its leading icons.
+            let telepathLeftBadgesSize: CGSize?
+            if !telepathLeftBadgeFileIds.isEmpty {
+                let telepathLeftBadgesView: TelepathBadgesView
+                if let current = self.telepathLeftBadgesView {
+                    telepathLeftBadgesView = current
+                } else {
+                    telepathLeftBadgesView = TelepathBadgesView()
+                    self.telepathLeftBadgesView = telepathLeftBadgesView
+                    self.contentContainer.addSubview(telepathLeftBadgesView)
+                }
+                let size = telepathLeftBadgesView.update(context: component.context, animationCache: component.context.animationCache, animationRenderer: component.context.animationRenderer, fileIds: telepathLeftBadgeFileIds, iconSide: 20.0, spacing: 2.0, placeholderColor: component.theme.list.mediaPlaceholderColor, themeColor: component.theme.list.itemAccentColor, particleColor: component.theme.list.itemAccentColor, isVisibleForAnimations: true)
+                telepathLeftBadgesSize = size
+                titleLeftIconsWidth += size.width + statusIconsSpacing
+            } else {
+                telepathLeftBadgesSize = nil
+                if let telepathLeftBadgesView = self.telepathLeftBadgesView {
+                    self.telepathLeftBadgesView = nil
+                    telepathLeftBadgesView.removeFromSuperview()
+                }
+            }
             
             let maxTitleWidth = availableSize.width - titleLeftIconsWidth - titleRightIconsWidth - containerSideInset * 2.0
             
@@ -1595,6 +1623,23 @@ public final class ChatTitleComponent: Component {
                 transition.setScale(view: verifiedIconView, scale: 1.0)
             }
             
+            // Telepath: the `.left` badges end where the leftmost leading icon (or the name) starts.
+            if let telepathLeftBadgesSize, let telepathLeftBadgesView = self.telepathLeftBadgesView {
+                var leadingMinX = titleFrame.minX
+                if let frame = leadingLeftIconFrame {
+                    leadingMinX = min(leadingMinX, frame.minX)
+                }
+                if let frame = leadingIconsLayout.verificationIconFrame {
+                    leadingMinX = min(leadingMinX, frame.minX)
+                }
+                let telepathLeftBadgesFrame = CGRect(origin: CGPoint(x: leadingMinX - statusIconsSpacing - telepathLeftBadgesSize.width, y: titleFrame.minY), size: telepathLeftBadgesSize)
+                if telepathLeftBadgesView.frame.isEmpty {
+                    telepathLeftBadgesView.frame = telepathLeftBadgesFrame
+                } else {
+                    transition.setFrame(view: telepathLeftBadgesView, frame: telepathLeftBadgesFrame)
+                }
+            }
+
             var nextRightIconX: CGFloat = titleFrame.maxX
             
             if let credibilityIconSize, let credibilityIconView = self.credibilityIcon?.view {

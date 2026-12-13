@@ -114,6 +114,8 @@ extension ProfileSnapshot {
 
         // The colour and the collectible look, as a user's (a legacy group has neither).
         var emojiStatusFileId: Int64?
+        // Telepath
+        var telepathEmojiStatusIsCollectible = false
         var look: ProfileLook = .standard
         if let emojiStatus = peer.emojiStatus {
             switch emojiStatus.content {
@@ -121,6 +123,7 @@ extension ProfileSnapshot {
                 emojiStatusFileId = fileId
             case let .starGift(_, fileId, _, _, _, innerColor, outerColor, _, textColor):
                 emojiStatusFileId = fileId
+                telepathEmojiStatusIsCollectible = true // Telepath
                 look = .colorful(ProfileBackdropColors(center: ProfileRGB(rgb24: innerColor), edge: ProfileRGB(rgb24: outerColor), text: ProfileRGB(rgb24: textColor)))
             }
         }
@@ -291,6 +294,8 @@ extension ProfileSnapshot {
         // A topic's subtitle is the group's plain title (review M4).
         self.hasHiddenCommunityPrefix = topic == nil && (data.status?.hasHiddenCommunityPrefix ?? false)
         self.emojiStatusFileId = badges.emojiStatusFileId
+        // Telepath: the gift's particles around a collectible status.
+        self.telepathEmojiStatusIsCollectible = telepathEmojiStatusIsCollectible && badges.emojiStatusFileId != nil
         self.verificationIconFileId = badges.verificationIconFileId
         self.group = ProfileGroupSnapshot(
             isLegacy: isLegacy,

@@ -680,6 +680,9 @@ final class ProfileHeaderView: UIView {
                     animationCache: context.animationCache,
                     animationRenderer: context.animationRenderer,
                     content: .animation(content: self.markEmoji(fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: theme.list.mediaPlaceholderColor, themeColor: colors.premiumBadge, loopMode: .forever),
+                    // Telepath: a collectible gift's status keeps the gift's particles, as today's header draws them, badges
+                    // beside it or not.
+                    particleColor: isStatus && snapshot.telepathEmojiStatusIsCollectible ? UIColor.white : nil,
                     size: markSize,
                     isVisibleForAnimations: true,
                     useSharedAnimation: true,

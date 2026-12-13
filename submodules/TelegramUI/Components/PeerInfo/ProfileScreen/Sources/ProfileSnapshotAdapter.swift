@@ -77,6 +77,8 @@ extension ProfileSnapshot {
         }
 
         var emojiStatusFileId: Int64?
+        // Telepath
+        var telepathEmojiStatusIsCollectible = false
         var look: ProfileLook = .standard
         // Today strips a suspicious peer's emoji status before the header reads it: no status, no collectible look.
         let isSuspiciousPeer = cachedUserData?.isSuspiciousPeer ?? false
@@ -86,6 +88,7 @@ extension ProfileSnapshot {
                 emojiStatusFileId = fileId
             case let .starGift(_, fileId, _, _, _, innerColor, outerColor, _, textColor):
                 emojiStatusFileId = fileId
+                telepathEmojiStatusIsCollectible = true // Telepath
                 look = .colorful(ProfileBackdropColors(center: ProfileRGB(rgb24: innerColor), edge: ProfileRGB(rgb24: outerColor), text: ProfileRGB(rgb24: textColor)))
             }
         }
@@ -238,10 +241,14 @@ extension ProfileSnapshot {
         }
         self.hasVerification = cachedUserData?.verification != nil
         self.isHiddenStatus = data.status?.isHiddenStatus ?? false
-        self.walletBalanceNano = cachedUserData?.walletCard?.balance
+        // Telepath: the balance left out of this account's own header or of other people's (telepath ▸ accounts).
+        let telepathHidesWalletBalance = user.id == context.account.peerId ? TelepathFlags.hideMyProfileVisualBalance : TelepathFlags.hideOtherProfilesVisualBalance
+        self.walletBalanceNano = telepathHidesWalletBalance ? nil : cachedUserData?.walletCard?.balance
         self.isSuspiciousPeer = cachedUserData?.isSuspiciousPeer ?? false
         self.hasHiddenCommunityPrefix = hasHiddenCommunityPrefix
         self.emojiStatusFileId = badges.emojiStatusFileId
+        // Telepath: the gift's particles around a collectible status.
+        self.telepathEmojiStatusIsCollectible = telepathEmojiStatusIsCollectible && badges.emojiStatusFileId != nil
         self.verificationIconFileId = badges.verificationIconFileId
         // Telepath: the user's badges beside the name; none for a bot. The account's Saved Messages never gets here (the
         // media-only page above). Asking the store starts a fetch when they are missing; the screen relayouts on

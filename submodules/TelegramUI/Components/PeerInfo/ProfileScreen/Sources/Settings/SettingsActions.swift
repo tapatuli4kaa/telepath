@@ -357,7 +357,12 @@ extension SettingsScreen {
         |> deliverOnMainQueue).startStandalone(next: { accountAndPeer, accountsAndPeers in
             let current = SettingsAccountKind(isPremium: accountAndPeer?.1.isPremium == true, isTest: context.account.testingEnvironment)
             let others = accountsAndPeers.map { SettingsAccountKind(isPremium: $0.1.isPremium, isTest: $0.0.account.testingEnvironment) }
-            let limit = settingsAddAccountLimit(current: current, others: others)
+            var limit = settingsAddAccountLimit(current: current, others: others)
+            // Telepath: "unlimited accounts" (telepath ▸ accounts) lifts the limit of three (four with premium).
+            if TelepathFlags.unlimitedAccounts {
+                let unlimited = limit.limit >= 4 ? TelepathFlags.unlimitedAccountsPremiumLimit : TelepathFlags.unlimitedAccountsLimit
+                limit = (limit.count, unlimited, limit.count >= unlimited)
+            }
             if limit.reached {
                 var replaceImpl: ((ViewController) -> Void)?
                 let controller = PremiumLimitScreen(context: context, subject: .accounts, count: Int32(limit.count), action: {

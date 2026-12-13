@@ -1977,13 +1977,20 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         })
         
         let updatedApsToken = self.apsNotificationToken |> distinctUntilChanged(isEqual: { $0 == $1 })
+        // Telepath: the accounts whose notifications are switched off in telepath ▸ accounts ▸ notifications.
+        let telepathDisabledAccounts: Signal<Set<Int64>, NoError> = (Signal<Void, NoError>.single(Void()) |> then(TelepathFlags.updated))
+        |> map { _ -> Set<Int64> in
+            return TelepathFlags.notificationsDisabledAccounts
+        }
+        |> distinctUntilChanged
         self.registeredNotificationTokensDisposable.set((combineLatest(
             queue: .mainQueue(),
             settings,
             self.activeAccountContexts,
-            updatedApsToken
+            updatedApsToken,
+            telepathDisabledAccounts
         )
-        |> mapToSignal { settings, activeAccountsAndInfo, apsNotificationToken -> Signal<(Bool, Data?), NoError> in
+        |> mapToSignal { settings, activeAccountsAndInfo, apsNotificationToken, telepathDisabledAccounts -> Signal<(Bool, Data?), NoError> in
             let (primary, activeAccounts, _) = activeAccountsAndInfo
             var appliedApsList: [Signal<Bool?, NoError>] = []
             var appliedVoipList: [Signal<Never, NoError>] = []
@@ -2008,6 +2015,13 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 }
             }
             
+            // Telepath: an account switched off in telepath ▸ accounts ▸ notifications keeps its session, its chats and
+            // its unread counts; it is only left out of the token registration, so the server sends nothing for it.
+            if !telepathDisabledAccounts.isEmpty {
+                activeProductionUserIds = activeProductionUserIds.filter({ !telepathDisabledAccounts.contains($0._internalGetInt64Value()) })
+                activeTestingUserIds = activeTestingUserIds.filter({ !telepathDisabledAccounts.contains($0._internalGetInt64Value()) })
+            }
+
             for (_, account, _) in activeAccounts {
                 let appliedAps: Signal<Bool, NoError>
                 let appliedVoip: Signal<Never, NoError>

@@ -132,6 +132,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Settings/PasskeysScreen",
         "//submodules/TelegramUI/Components/FaceScanScreen",
         "//submodules/ComponentFlow",
+        "//submodules/TelegramUI/Components/EmojiStatusComponent:EmojiStatusComponent",
         "//submodules/Components/ViewControllerComponent",
         "//submodules/Components/MultilineTextComponent",
         "//submodules/Components/ResizableSheetComponent",

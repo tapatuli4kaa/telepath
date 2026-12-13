@@ -257,6 +257,14 @@ private func chatListFilterPresetListControllerEntries(presentationData: Present
     entries.append(.screenHeader(presentationData.strings.ChatListFolderSettings_Info))
     
     let filteredSuggestedFilters = suggestedFilters.filter { suggestedFilter in
+        // Telepath: the recommended "unread" and "personal" folders can be switched off (telepath ▸ appearance ▸
+        // settings menu). told apart by what they do, since their titles come localized from the server.
+        if suggestedFilter.data.excludeRead, !TelepathFlags.showsSettingsRow("folders.unread") {
+            return false
+        }
+        if suggestedFilter.data.categories == [.contacts, .nonContacts], !suggestedFilter.data.excludeRead, !TelepathFlags.showsSettingsRow("folders.personal") {
+            return false
+        }
         for (filter, _) in filters {
             if case let .filter(_, _, _, data) = filter {
                 if data == suggestedFilter.data {

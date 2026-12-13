@@ -565,6 +565,8 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
     private var verifiedIconComponent: EmojiStatusComponent?
     /// Telepath: the peer's badges after the name (`TelepathBadgeStore`); an answer for the row's peer lays it out again.
     private var telepathBadgesView: TelepathBadgesView?
+    /// Telepath: the badges placed before the name, between the avatar and the title.
+    private var telepathLeftBadgesView: TelepathBadgesView?
     private var telepathBadgesDisposable: Disposable?
     private var emojiStatusIconView: ComponentHostView<Empty>?
     private var emojiStatusIconComponent: EmojiStatusComponent?
@@ -972,8 +974,8 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             var verifiedIcon: EmojiStatusComponent.Content?
             var emojiStatusIcon: EmojiStatusComponent.Content?
             var emojiStatusParticleColor: UIColor?
-            // Telepath
-            var telepathBadgeFileIds: [Int64] = []
+            // Telepath: the badges by side; `.left` ones go before the name.
+            var telepathBadges: TelepathBadgesView.Split = .empty
             
             switch item.peer {
             case let .peer(peer, _):
@@ -999,7 +1001,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                     }
                     // Telepath: the peer's badges, after the name and its marks (not on an ad).
                     if !item.isAd {
-                        telepathBadgeFileIds = TelepathBadgesView.fileIds(peer: peer)
+                        telepathBadges = TelepathBadgesView.split(peer: peer)
                     }
                 }
             case .deviceContact:
@@ -1270,8 +1272,11 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                 additionalTitleInset += 16.0
             }
             // Telepath
-            if !telepathBadgeFileIds.isEmpty {
-                additionalTitleInset += 4.0 + TelepathBadgesView.width(count: telepathBadgeFileIds.count, iconSide: 20.0, spacing: 2.0)
+            if !telepathBadges.right.isEmpty {
+                additionalTitleInset += 4.0 + TelepathBadgesView.width(count: telepathBadges.right.count, iconSide: 20.0, spacing: 2.0)
+            }
+            if !telepathBadges.left.isEmpty {
+                additionalTitleInset += 4.0 + TelepathBadgesView.width(count: telepathBadges.left.count, iconSide: 20.0, spacing: 2.0)
             }
             if let actionButtons = actionButtons {
                 additionalTitleInset += 3.0
@@ -1729,6 +1734,30 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
 
                             var titleLeftOffset: CGFloat = 0.0
                             var nextIconX: CGFloat = titleFrame.maxX
+                            // Telepath: the `.left` badges first, where the title starts; the title (and a verification
+                            // icon before it) moves right by their width.
+                            if !telepathBadges.left.isEmpty {
+                                let telepathLeftBadgesView: TelepathBadgesView
+                                if let current = strongSelf.telepathLeftBadgesView {
+                                    telepathLeftBadgesView = current
+                                } else {
+                                    telepathLeftBadgesView = TelepathBadgesView()
+                                    strongSelf.offsetContainerNode.view.addSubview(telepathLeftBadgesView)
+                                    strongSelf.telepathLeftBadgesView = telepathLeftBadgesView
+                                }
+                                let leftBadgesSize = telepathLeftBadgesView.update(context: item.context, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadges.left, iconSide: 20.0, spacing: 2.0, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, particleColor: item.presentationData.theme.list.itemAccentColor, isVisibleForAnimations: strongSelf.visibilityStatus)
+                                let leftBadgesFrame = CGRect(origin: CGPoint(x: titleFrame.minX + revealOffset, y: floorToScreenPixels(titleFrame.midY - leftBadgesSize.height / 2.0)), size: leftBadgesSize)
+                                if telepathLeftBadgesView.frame.isEmpty {
+                                    telepathLeftBadgesView.frame = leftBadgesFrame
+                                } else {
+                                    transition.updateFrame(view: telepathLeftBadgesView, frame: leftBadgesFrame)
+                                }
+                                titleLeftOffset += leftBadgesSize.width + 4.0
+                                nextIconX += leftBadgesSize.width + 4.0
+                            } else if let telepathLeftBadgesView = strongSelf.telepathLeftBadgesView {
+                                strongSelf.telepathLeftBadgesView = nil
+                                telepathLeftBadgesView.removeFromSuperview()
+                            }
                             if let verifiedIcon {
                                 let animationCache = item.context.animationCache
                                 let animationRenderer = item.context.animationRenderer
@@ -1765,7 +1794,8 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                     containerSize: containerSize
                                 )
                                 
-                                transition.updateFrame(view: verifiedIconView, frame: CGRect(origin: CGPoint(x: titleFrame.minX, y: floorToScreenPixels(titleFrame.midY - iconSize.height / 2.0)), size: iconSize))
+                                // Telepath: after the `.left` badges (`titleLeftOffset`), when there are any.
+                                transition.updateFrame(view: verifiedIconView, frame: CGRect(origin: CGPoint(x: titleFrame.minX + titleLeftOffset, y: floorToScreenPixels(titleFrame.midY - iconSize.height / 2.0)), size: iconSize))
                                 
                                 titleLeftOffset += iconSize.width + 4.0
                                 nextIconX += iconSize.width + 4.0
@@ -1900,8 +1930,8 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                 emojiStatusIconView.removeFromSuperview()
                             }
                             
-                            // Telepath: the badges after the marks.
-                            if !telepathBadgeFileIds.isEmpty {
+                            // Telepath: the `.right` badges after the marks.
+                            if !telepathBadges.right.isEmpty {
                                 let telepathBadgesView: TelepathBadgesView
                                 if let current = strongSelf.telepathBadgesView {
                                     telepathBadgesView = current
@@ -1910,7 +1940,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                     strongSelf.offsetContainerNode.view.addSubview(telepathBadgesView)
                                     strongSelf.telepathBadgesView = telepathBadgesView
                                 }
-                                let badgesSize = telepathBadgesView.update(context: item.context, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadgeFileIds, iconSide: 20.0, spacing: 2.0, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, particleColor: item.presentationData.theme.list.itemAccentColor, isVisibleForAnimations: strongSelf.visibilityStatus)
+                                let badgesSize = telepathBadgesView.update(context: item.context, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadges.right, iconSide: 20.0, spacing: 2.0, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, particleColor: item.presentationData.theme.list.itemAccentColor, isVisibleForAnimations: strongSelf.visibilityStatus)
                                 nextIconX += 4.0
                                 let badgesFrame = CGRect(origin: CGPoint(x: nextIconX, y: floorToScreenPixels(titleFrame.midY - badgesSize.height / 2.0)), size: badgesSize)
                                 if telepathBadgesView.frame.isEmpty {

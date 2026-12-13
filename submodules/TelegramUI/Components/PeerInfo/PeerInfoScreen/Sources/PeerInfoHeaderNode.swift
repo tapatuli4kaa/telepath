@@ -734,7 +734,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         let currentSavedMusic = self.profileMusic(peer: peer, screenData: screenData)
         let currentWalletBalance: Int64?
-        if !self.isSettings, let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 {
+        // Telepath: the balance left out of this account's own header or of other people's (telepath ▸ accounts).
+        let telepathHidesWalletBalance = peer?.id == self.context.account.peerId ? TelepathFlags.hideMyProfileVisualBalance : TelepathFlags.hideOtherProfilesVisualBalance
+        if !self.isSettings, !telepathHidesWalletBalance, let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 {
             currentWalletBalance = balance
         } else {
             currentWalletBalance = nil
@@ -1426,9 +1428,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 title = "" //"\u{00A0}"
             }
             if title.isEmpty {
-                if case let .user(user) = peer, let phone = user.phone {
+                // Telepath: a phone or username kept out of sight (telepath ▸ accounts) must not stand in as the
+                // title, where a spoiler cannot cover it.
+                let telepathIsOwnPeer = peer.id == self.context.account.peerId
+                if case let .user(user) = peer, let phone = user.phone, !TelepathFlags.profileHidesInPlainText(.phone, own: telepathIsOwnPeer) {
                     title = formatPhoneNumber(context: self.context, number: phone)
-                } else if let addressName = peer.addressName {
+                } else if let addressName = peer.addressName, !TelepathFlags.profileHidesInPlainText(.usernames, own: telepathIsOwnPeer) {
                     title = "@\(addressName)"
                 } else {
                     title = "_"
@@ -1440,10 +1445,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             smallTitleAttributes = MultiScaleTextState.Attributes(font: Font.medium(28.0), color: .white, shadowColor: titleShadowColor)
             
             if self.isSettings, case let .user(user) = peer {
-                var subtitle = formatPhoneNumber(context: self.context, number: user.phone ?? "")
-                
-                if let mainUsername = user.addressName, !mainUsername.isEmpty {
-                    subtitle = "\(subtitle) • @\(mainUsername)"
+                // Telepath: the settings header is a plain line with nowhere to put a spoiler, so a phone or username
+                // of this account kept out of sight (telepath ▸ accounts) is left out of it.
+                var subtitle = TelepathFlags.profileHidesInPlainText(.phone, own: true) ? "" : formatPhoneNumber(context: self.context, number: user.phone ?? "")
+
+                if let mainUsername = user.addressName, !mainUsername.isEmpty, !TelepathFlags.profileHidesInPlainText(.usernames, own: true) {
+                    subtitle = subtitle.isEmpty ? "@\(mainUsername)" : "\(subtitle) • @\(mainUsername)"
                 }
                 subtitleStringText = subtitle
                 subtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(17.0), color: .white)

@@ -7,11 +7,44 @@ import ComponentFlow
 import AccountContext
 import TelegramCore
 
-/// Telepath: a person's badges (`TelepathBadgeStore`) in a row after their name, where a list row or a chat title shows
-/// the name: custom emoji, each with a collectible gift's particles. Placement does not matter here; the profile header
-/// is where a badge goes before the name.
+/// Telepath: a person's badges (`TelepathBadgeStore`) in a row beside their name, where a list row or a chat title shows
+/// the name: custom emoji, each with a collectible gift's particles. `fileIds` gives them all in one row after the name;
+/// `split` keeps their placement, for rows that draw the `.left` ones before the name (one view a side).
 public final class TelepathBadgesView: UIView {
     public static let maxCount = 3
+
+    /// the badges a row shows, by side: `left` before the name, `right` after it, each in its order.
+    public struct Split: Equatable {
+        public var left: [Int64]
+        public var right: [Int64]
+
+        public init(left: [Int64], right: [Int64]) {
+            self.left = left
+            self.right = right
+        }
+
+        public static let empty = Split(left: [], right: [])
+
+        public var isEmpty: Bool {
+            return self.left.isEmpty && self.right.isEmpty
+        }
+    }
+
+    /// the badges to show for `peer` (at most `maxCount` in all), split by placement.
+    public static func split(peer: EnginePeer?) -> Split {
+        guard let userId = TelepathBadgesView.userId(peer: peer) else {
+            return .empty
+        }
+        return TelepathBadgesView.split(userId: userId)
+    }
+
+    public static func split(userId: Int64) -> Split {
+        guard let badges = TelepathBadgeStore.shared.badges(userId: userId) else {
+            return .empty
+        }
+        let shown = badges.prefix(TelepathBadgesView.maxCount)
+        return Split(left: shown.filter({ $0.placement == .left }).map(\.customEmojiFileId), right: shown.filter({ $0.placement == .right }).map(\.customEmojiFileId))
+    }
 
     /// The id whose badges a row shows: a user who is not a bot, or a channel (`TelepathBadgeStore.badgeId`).
     public static func userId(peer: EnginePeer?) -> Int64? {

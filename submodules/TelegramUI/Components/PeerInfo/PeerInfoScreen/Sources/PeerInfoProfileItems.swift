@@ -188,7 +188,19 @@ func infoItems(
             ))
         }
         
-        if let phone = user.phone {
+        // Telepath: the phone and usernames kept out of sight as chosen in telepath ▸ accounts, for this account's own
+        // profile and for everybody else's: "full" leaves the row out, "spoiler" covers the value until it is tapped,
+        // "screen capture" keeps it out of screenshots and recordings.
+        let telepathIsOwnProfile = user.id == context.account.peerId
+        let telepathPhoneCovering = TelepathFlags.profileCovering(.phone, own: telepathIsOwnProfile)
+        let telepathUsernamesCovering = TelepathFlags.profileCovering(.usernames, own: telepathIsOwnProfile)
+        func telepathSpoilerEntities(_ text: String, hidden: Bool) -> [MessageTextEntity] {
+            guard hidden, !text.isEmpty else {
+                return []
+            }
+            return [MessageTextEntity(range: 0 ..< (text as NSString).length, type: .Spoiler)]
+        }
+        if let phone = user.phone, !telepathPhoneCovering.full {
             let formattedPhone = formatPhoneNumber(context: context, number: phone)
             let label: String
             if formattedPhone.hasPrefix("+888 ") {
@@ -196,7 +208,8 @@ func infoItems(
             } else {
                 label = presentationData.strings.ContactInfo_PhoneLabelMobile
             }
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: label, text: formattedPhone, textColor: .accent, action: { node, progress in
+            let telepathPhoneEntities = telepathSpoilerEntities(formattedPhone, hidden: telepathPhoneCovering.spoiler)
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: label, text: formattedPhone, entities: telepathPhoneEntities, handleSpoilers: !telepathPhoneEntities.isEmpty, isCaptureProtected: telepathPhoneCovering.onCapture, textColor: .accent, action: { node, progress in
                 interaction.openPhone(phone, node, nil, progress)
             }, longTapAction: nil, contextAction: { node, gesture, _ in
                 interaction.openPhone(phone, node, gesture, nil)
@@ -204,19 +217,23 @@ func infoItems(
                 interaction.requestLayout(animated)
             }))
         }
-        if let mainUsername = user.addressName {
+        if let mainUsername = user.addressName, !telepathUsernamesCovering.full {
             var additionalUsernames: String?
             let usernames = user.usernames.filter { $0.isActive && $0.username != mainUsername }
             if !usernames.isEmpty {
                 additionalUsernames = presentationData.strings.Profile_AdditionalUsernames(String(usernames.map { "@\($0.username)" }.joined(separator: ", "))).string
             }
-            
+
             items[currentPeerInfoSection]!.append(
                 PeerInfoScreenLabeledValueItem(
                     id: ItemUsername,
                     label: presentationData.strings.Profile_Username,
                     text: "@\(mainUsername)",
-                    additionalText: additionalUsernames,
+                    entities: telepathSpoilerEntities("@\(mainUsername)", hidden: telepathUsernamesCovering.spoiler),
+                    // Telepath: a spoiler covers the main username only, so the others are left out while it is on.
+                    additionalText: telepathUsernamesCovering.spoiler ? nil : additionalUsernames,
+                    handleSpoilers: telepathUsernamesCovering.spoiler,
+                    isCaptureProtected: telepathUsernamesCovering.onCapture,
                     textColor: .accent,
                     icon: .qrCode,
                     action: { _, progress in
@@ -420,9 +437,10 @@ func infoItems(
                 }
             }
             
-            // Telepath: under the block with the bio, the user's first badge that has a title: its emoji and the title.
+            // Telepath: under the block with the bio, the user's description badge (for the account's own, the one chosen
+            // on "my badges"; otherwise the first badge that has a title): its emoji and the title.
             // What follows starts a block of its own.
-            if user.botInfo == nil, let badge = TelepathBadgeStore.shared.badges(userId: user.id.id._internalGetInt64Value())?.first(where: { !($0.title ?? "").isEmpty }), let badgeTitle = badge.title {
+            if user.botInfo == nil, let badge = TelepathBadgeStore.shared.descriptionBadge(userId: user.id.id._internalGetInt64Value()), let badgeTitle = badge.title {
                 let attributedPrefix = NSMutableAttributedString(string: "  ")
                 attributedPrefix.addAttribute(ChatTextInputAttributes.customEmoji, value: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: badge.customEmojiFileId, file: nil), range: NSMakeRange(0, 1))
                 items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemTelepathBadge, text: badgeTitle, entities: [], attributedPrefix: attributedPrefix))
@@ -797,7 +815,7 @@ func infoItems(
                 }
 
                 // Telepath: the channel's first badge that has a title, under the description, as a user's shows.
-                if let telepathBadgeId = TelepathBadgeStore.badgeId(peer: .channel(channel)), let badge = TelepathBadgeStore.shared.badges(userId: telepathBadgeId)?.first(where: { !($0.title ?? "").isEmpty }), let badgeTitle = badge.title {
+                if let telepathBadgeId = TelepathBadgeStore.badgeId(peer: .channel(channel)), let badge = TelepathBadgeStore.shared.descriptionBadge(userId: telepathBadgeId), let badgeTitle = badge.title {
                     let attributedPrefix = NSMutableAttributedString(string: "  ")
                     attributedPrefix.addAttribute(ChatTextInputAttributes.customEmoji, value: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: badge.customEmojiFileId, file: nil), range: NSMakeRange(0, 1))
                     items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: 990010, text: badgeTitle, entities: [], attributedPrefix: attributedPrefix))
@@ -1002,9 +1020,52 @@ func infoItems(
     // Telepath: the peer's ID; a long press offers to copy it.
     if TelepathSettings.showPeerIds, let peer = data.peer {
         let idText = TelepathSettings.displayId(peer.id)
-        items[.telepathId]!.append(PeerInfoScreenLabeledValueItem(id: 990001, label: "ID", text: idText, textColor: .primary, action: nil, longTapAction: { sourceNode in
-            interaction.openPeerInfoContextMenu(.peerId(idText), sourceNode, nil)
-        }, requestLayout: { animated in
+        // Telepath: the data center of the peer's profile photo, in the id's row ("123 (DC 2, Amsterdam)") or in one
+        // of its own; and the id covered or left out as chosen in telepath ▸ accounts. only the id is copied.
+        let telepathStrings = TelepathStrings(presentationData.strings)
+        let telepathIsOwnPeer = peer.id == context.account.peerId
+        let telepathIdCovering = TelepathFlags.profileCovering(.id, own: telepathIsOwnPeer)
+        var telepathDataCenterId: Int?
+        if TelepathFlags.showDataCenter, let smallProfileImage = peer.smallProfileImage, let resource = smallProfileImage.resource as? CloudPeerPhotoSizeMediaResource {
+            telepathDataCenterId = resource.datacenterId
+        }
+        let telepathDataCenterInIdRow = !telepathIdCovering.full && TelepathFlags.showDataCenterWithId && telepathDataCenterId != nil
+        if !telepathIdCovering.full {
+            var displayText = idText
+            if telepathDataCenterInIdRow, let dcId = telepathDataCenterId {
+                if let city = telepathStrings.dataCenterCity(dcId)?.components(separatedBy: ",").first {
+                    displayText += " (DC \(dcId), \(city))"
+                } else {
+                    displayText += " (DC \(dcId))"
+                }
+            }
+            let idEntities: [MessageTextEntity] = telepathIdCovering.spoiler ? [MessageTextEntity(range: 0 ..< (idText as NSString).length, type: .Spoiler)] : []
+            items[.telepathId]!.append(PeerInfoScreenLabeledValueItem(id: 990001, label: "ID", text: displayText, entities: idEntities, handleSpoilers: telepathIdCovering.spoiler, isCaptureProtected: telepathIdCovering.onCapture, textColor: .primary, action: nil, longTapAction: { sourceNode in
+                interaction.openPeerInfoContextMenu(.peerId(idText), sourceNode, nil)
+            }, requestLayout: { animated in
+                interaction.requestLayout(animated)
+            }))
+        }
+        if !telepathDataCenterInIdRow, let dcId = telepathDataCenterId {
+            let dcText = "\(dcId)"
+            let dcDisplayText: String
+            if let city = telepathStrings.dataCenterCity(dcId) {
+                dcDisplayText = "\(dcId), \(city)"
+            } else {
+                dcDisplayText = dcText
+            }
+            items[.telepathId]!.append(PeerInfoScreenLabeledValueItem(id: 990004, label: telepathStrings.dataCenterLabel, text: dcDisplayText, textColor: .primary, action: nil, longTapAction: { sourceNode in
+                interaction.openPeerInfoContextMenu(.copyText(dcText), sourceNode, nil)
+            }, requestLayout: { animated in
+                interaction.requestLayout(animated)
+            }))
+        }
+    }
+
+    // Telepath: a "mutual contact" line, only when the user really has this account in their contacts too (the server
+    // sets the flag for contacts only, so its absence is the answer for everybody else).
+    if TelepathFlags.showMutualContact, case let .user(user) = data.peer, user.flags.contains(.mutualContact), !user.isDeleted, user.botInfo == nil, user.id != context.account.peerId {
+        items[.telepathId]!.append(PeerInfoScreenLabeledValueItem(id: 990005, label: "", text: TelepathStrings(presentationData.strings).mutualContactText, textColor: .primary, action: nil, requestLayout: { animated in
             interaction.requestLayout(animated)
         }))
     }

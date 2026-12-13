@@ -6334,7 +6334,20 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             navigationFlags.canEditBotPreviews = true
         }
         navigationFlags.isOwnStories = self.data?.peer?.id == self.context.account.peerId
-        let navigationSets = peerInfoNavigationButtonSets(navigationFlags)
+        var navigationSets = peerInfoNavigationButtonSets(navigationFlags)
+        // Telepath: search, the qr code and edit in the settings header can be switched off (telepath ▸ appearance ▸
+        // settings menu).
+        if self.isSettings && !self.state.isEditing {
+            if !TelepathFlags.showsSettingsRow("search") {
+                navigationSets.normal.right.removeAll(where: { $0 == .search })
+            }
+            if !TelepathFlags.showsSettingsRow("qrCode") {
+                navigationSets.normal.left.removeAll(where: { $0 == .qrCode })
+            }
+            if !TelepathFlags.showsSettingsRow("editProfile") {
+                navigationSets.normal.right.removeAll(where: { $0 == .edit })
+            }
+        }
 
         // iPhone Duo: the bar's column takes the icons; the header's title clears what stays in the row.
         let iconsInSideColumn = !layout.presentedInFormSheet && sideColumnRegion(layout: layout, minY: (layout.navigationBarStatusBarHeight ?? 0.0) + 8.0, reservedBelow: (self.controller?.parent as? TabBarController)?.verticalTabBarFrame(for: layout)) != nil

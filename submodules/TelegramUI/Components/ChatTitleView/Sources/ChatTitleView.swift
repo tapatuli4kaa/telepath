@@ -231,6 +231,8 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
     // Telepath: a private chat's user's badges after the title's marks, laid out again once they arrive.
     private var telepathBadgesUserId: Int64?
     private let telepathBadgesView = TelepathBadgesView()
+    // Telepath: the badges placed before the name.
+    private let telepathLeftBadgesView = TelepathBadgesView()
     private let telepathBadgesDisposable = MetaDisposable()
     
     private var presenceManager: PeerPresenceStatusManager?
@@ -308,7 +310,8 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                                 } else if peerView.peerId.isAnonymousSavedMessages {
                                     segments = [.text(0, NSAttributedString(string: self.strings.ChatList_AuthorHidden, font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
                                 } else {
-                                    if !peerView.isContact, let user = peer as? TelegramUser, !user.flags.contains(.isSupport), user.botInfo == nil, let phone = user.phone, !phone.isEmpty {
+                                    // Telepath: a non-contact's number stands in for their name here, unless other people's phones are kept out of sight (telepath ▸ accounts), which a title cannot cover.
+                                    if !peerView.isContact, !TelepathFlags.profileHidesInPlainText(.phone, own: false), let user = peer as? TelegramUser, !user.flags.contains(.isSupport), user.botInfo == nil, let phone = user.phone, !phone.isEmpty {
                                         segments = [.text(0, NSAttributedString(string: formatPhoneNumber(context: self.context, number: phone), font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
                                     } else {
                                         segments = [.text(0, NSAttributedString(string: EnginePeer(peer).displayTitle(strings: self.strings, displayOrder: self.nameDisplayOrder), font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
@@ -1076,7 +1079,9 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
         }
         
         // Telepath: the badges, last after the title's marks.
-        let telepathBadgeFileIds = self.telepathBadgesUserId.flatMap { TelepathBadgesView.fileIds(userId: $0) } ?? []
+        // the `.right` ones here, the `.left` ones lead the title (below).
+        let telepathBadges = self.telepathBadgesUserId.flatMap { TelepathBadgesView.split(userId: $0) } ?? .empty
+        let telepathBadgeFileIds = telepathBadges.right
         var telepathBadgesWidth: CGFloat = 0.0
         var telepathBadgesSize = CGSize()
         if !telepathBadgeFileIds.isEmpty {
@@ -1087,6 +1092,18 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
             }
         } else if self.telepathBadgesView.superview != nil {
             self.telepathBadgesView.removeFromSuperview()
+        }
+        // Telepath: the `.left` badges, at the title's start; the text is inset by their width.
+        var telepathLeftBadgesWidth: CGFloat = 0.0
+        var telepathLeftBadgesSize = CGSize()
+        if !telepathBadges.left.isEmpty {
+            telepathLeftBadgesSize = self.telepathLeftBadgesView.update(context: self.context, animationCache: self.animationCache, animationRenderer: self.animationRenderer, fileIds: telepathBadges.left, iconSide: 20.0, spacing: 2.0, placeholderColor: self.theme.list.mediaPlaceholderColor, themeColor: self.theme.list.itemAccentColor, particleColor: self.theme.list.itemAccentColor, isVisibleForAnimations: true)
+            telepathLeftBadgesWidth = telepathLeftBadgesSize.width + 3.0
+            if self.telepathLeftBadgesView.superview == nil {
+                self.titleTextNode.view.addSubview(self.telepathLeftBadgesView)
+            }
+        } else if self.telepathLeftBadgesView.superview != nil {
+            self.telepathLeftBadgesView.removeFromSuperview()
         }
 
         if let image = self.titleRightIconNode.image {
@@ -1115,9 +1132,11 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
             }
             titleInsets.left = verifiedIconWidth + inlineLeftIconWidth
         }
+        // Telepath
+        titleInsets.left += telepathLeftBadgesWidth
         
-        var titleSize = self.titleTextNode.updateLayout(size: CGSize(width: size.width - leftIconWidth - credibilityIconWidth - verifiedIconWidth - statusIconWidth - telepathBadgesWidth - rightIconWidth - titleSideInset * 2.0, height: size.height), insets: titleInsets, animated: titleTransition.isAnimated)
-        titleSize.width += telepathBadgesWidth // Telepath
+        var titleSize = self.titleTextNode.updateLayout(size: CGSize(width: size.width - leftIconWidth - credibilityIconWidth - verifiedIconWidth - statusIconWidth - telepathBadgesWidth - telepathLeftBadgesWidth - rightIconWidth - titleSideInset * 2.0, height: size.height), insets: titleInsets, animated: titleTransition.isAnimated)
+        titleSize.width += telepathBadgesWidth + telepathLeftBadgesWidth // Telepath
         titleSize.width += credibilityIconWidth
         titleSize.width += verifiedIconWidth
         titleSize.width += inlineLeftIconWidth
@@ -1158,7 +1177,8 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
         }
         
         if let image = self.titleLeftIconNode.image {
-            let leftIconX: CGFloat = inlineLeftIconWidth > 0.0 ? verifiedIconWidth : -image.size.width - 3.0 - UIScreenPixel
+            // Telepath: an inline lock follows the `.left` badges.
+            let leftIconX: CGFloat = inlineLeftIconWidth > 0.0 ? (telepathLeftBadgesWidth + verifiedIconWidth) : -image.size.width - 3.0 - UIScreenPixel
             titleTransition.updateFrame(node: self.titleLeftIconNode, frame: CGRect(origin: CGPoint(x: leftIconX, y: 4.0), size: image.size))
         }
         
@@ -1169,7 +1189,11 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
             nextIconX -= telepathBadgesWidth
         }
         
-        titleTransition.updateFrame(view: self.titleVerifiedIconView, frame: CGRect(origin: CGPoint(x: 0.0, y: floor((titleFrame.height - titleVerifiedSize.height) / 2.0)), size: titleVerifiedSize))
+        // Telepath: the `.left` badges first, the verification icon after them.
+        if telepathLeftBadgesWidth > 0.0 {
+            self.telepathLeftBadgesView.frame = CGRect(origin: CGPoint(x: 0.0, y: floor((titleFrame.height - telepathLeftBadgesSize.height) / 2.0)), size: telepathLeftBadgesSize)
+        }
+        titleTransition.updateFrame(view: self.titleVerifiedIconView, frame: CGRect(origin: CGPoint(x: telepathLeftBadgesWidth, y: floor((titleFrame.height - titleVerifiedSize.height) / 2.0)), size: titleVerifiedSize))
         
         self.titleCredibilityIconView.frame = CGRect(origin: CGPoint(x: nextIconX - titleCredibilitySize.width, y: floor((titleFrame.height - titleCredibilitySize.height) / 2.0)), size: titleCredibilitySize)
         nextIconX -= titleCredibilitySize.width

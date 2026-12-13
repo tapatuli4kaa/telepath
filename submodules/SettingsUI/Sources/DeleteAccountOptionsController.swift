@@ -215,6 +215,11 @@ public func deleteAccountOptionsController(context: AccountContext, navigationCo
                 }
             }
 
+            // Telepath: "unlimited accounts" (telepath ▸ accounts) lifts the limit of three (four with premium).
+            if TelepathFlags.unlimitedAccounts {
+                maximumAvailableAccounts = maximumAvailableAccounts >= 4 ? TelepathFlags.unlimitedAccountsPremiumLimit : TelepathFlags.unlimitedAccountsLimit
+            }
+
             if count >= maximumAvailableAccounts {
                 var replaceImpl: ((ViewController) -> Void)?
                 let controller = PremiumLimitScreen(context: context, subject: .accounts, count: Int32(count), action: {

@@ -31,6 +31,8 @@ extension ProfileSnapshot {
 
         // The colour and the collectible look, as a group's.
         var emojiStatusFileId: Int64?
+        // Telepath
+        var telepathEmojiStatusIsCollectible = false
         var look: ProfileLook = .standard
         if let emojiStatus = peer.emojiStatus {
             switch emojiStatus.content {
@@ -38,6 +40,7 @@ extension ProfileSnapshot {
                 emojiStatusFileId = fileId
             case let .starGift(_, fileId, _, _, _, innerColor, outerColor, _, textColor):
                 emojiStatusFileId = fileId
+                telepathEmojiStatusIsCollectible = true // Telepath
                 look = .colorful(ProfileBackdropColors(center: ProfileRGB(rgb24: innerColor), edge: ProfileRGB(rgb24: outerColor), text: ProfileRGB(rgb24: textColor)))
             }
         }
@@ -157,6 +160,8 @@ extension ProfileSnapshot {
         // Today's computes the hidden-community prefix and drops it for a channel (PID:2061-2063, :2072).
         self.hasHiddenCommunityPrefix = false
         self.emojiStatusFileId = badges.emojiStatusFileId
+        // Telepath: the gift's particles around a collectible status.
+        self.telepathEmojiStatusIsCollectible = telepathEmojiStatusIsCollectible && badges.emojiStatusFileId != nil
         self.verificationIconFileId = badges.verificationIconFileId
         // The More menu's facts (slice 6b, PBA:452-482, :921-1111).
         var autoDeleteSeconds: Int32?

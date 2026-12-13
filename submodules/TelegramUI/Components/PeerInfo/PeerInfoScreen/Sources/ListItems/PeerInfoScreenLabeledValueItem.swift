@@ -15,6 +15,8 @@ import ComponentFlow
 import ButtonComponent
 import ComponentDisplayAdapters
 import TextNodeWithEntities
+// Telepath: for `setLayerDisableScreenshots`.
+import UIKitRuntimeUtils
 
 enum PeerInfoScreenLabeledValueTextColor {
     case primary
@@ -71,6 +73,8 @@ final class PeerInfoScreenLabeledValueItem: PeerInfoScreenItem {
     let entities: [MessageTextEntity]
     let additionalText: String?
     let handleSpoilers: Bool
+    // Telepath: the row is kept out of screenshots and screen recordings (telepath ▸ accounts ▸ "screen capture").
+    let isCaptureProtected: Bool
     let textColor: PeerInfoScreenLabeledValueTextColor
     let textBehavior: PeerInfoScreenLabeledValueTextBehavior
     let leftIcon: PeerInfoScreenLabeledValueLeftIcon?
@@ -92,6 +96,7 @@ final class PeerInfoScreenLabeledValueItem: PeerInfoScreenItem {
         entities: [MessageTextEntity] = [],
         additionalText: String? = nil,
         handleSpoilers: Bool = false,
+        isCaptureProtected: Bool = false,
         textColor: PeerInfoScreenLabeledValueTextColor = .primary,
         textBehavior: PeerInfoScreenLabeledValueTextBehavior = .singleLine,
         leftIcon: PeerInfoScreenLabeledValueLeftIcon? = nil,
@@ -112,6 +117,7 @@ final class PeerInfoScreenLabeledValueItem: PeerInfoScreenItem {
         self.entities = entities
         self.additionalText = additionalText
         self.handleSpoilers = handleSpoilers
+        self.isCaptureProtected = isCaptureProtected
         self.textColor = textColor
         self.textBehavior = textBehavior
         self.leftIcon = leftIcon
@@ -632,8 +638,14 @@ private final class PeerInfoScreenLabeledValueItemNode: PeerInfoScreenItemNode {
             maxNumberOfLines = 1
             self.textNode.maximumNumberOfLines = maxNumberOfLines
             self.textNode.cutout = nil
-            self.textNode.attributedText = NSAttributedString(string: item.text, font: Font.regular(17.0), textColor: textColorValue)
-            
+            // Telepath: a single-line value was built as plain text, which threw away its entities (a spoiler
+            // covering a hidden phone, username or id among them).
+            if item.entities.isEmpty {
+                self.textNode.attributedText = NSAttributedString(string: item.text, font: Font.regular(17.0), textColor: textColorValue)
+            } else {
+                self.textNode.attributedText = stringWithAppliedEntities(item.text, entities: item.entities, baseColor: textColorValue, linkColor: presentationData.theme.list.itemAccentColor, baseFont: Font.regular(17.0), linkFont: Font.regular(17.0), boldFont: Font.medium(17.0), italicFont: Font.italic(17.0), boldItalicFont: Font.semiboldItalic(17.0), fixedFont: Font.monospace(17.0), blockQuoteFont: Font.regular(17.0), message: nil)
+            }
+
             let fontSize: CGFloat = 15.0
             
             let baseFont = Font.regular(fontSize)
@@ -783,7 +795,11 @@ private final class PeerInfoScreenLabeledValueItemNode: PeerInfoScreenItemNode {
             textTransition = .immediate
         }
         textTransition.updateFrame(node: self.textNode, frame: textFrame)
-        
+
+        // Telepath: marks the live content layer, so the value, its spoiler once revealed and any extra text stay out
+        // of screenshots and recordings, also while a context menu is shown over the profile.
+        setLayerDisableScreenshots(self.contextSourceNode.contentNode.layer, item.isCaptureProtected)
+
         if item.handleSpoilers {
             let spoilerTextNode: ImmediateTextNodeWithEntities
             if let current = self.spoilerTextNode {

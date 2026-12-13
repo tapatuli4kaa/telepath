@@ -796,6 +796,8 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     private var layoutParams: (ItemListPeerItem, ListViewItemLayoutParams, ItemListNeighbors, Bool)?
     // Telepath: the peer's badges after the name, and a relayout once they arrive.
     private var telepathBadgesView: TelepathBadgesView?
+    // Telepath: the badges placed before the name, between the avatar and the title.
+    private var telepathLeftBadgesView: TelepathBadgesView?
     private var telepathBadgesDisposable: Disposable?
     
     private var editableControlNode: ItemListEditableControlNode?
@@ -1023,17 +1025,20 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
             }
             
             // Telepath: the peer's badges, after the emoji status (rows made with an account context: nearly all).
-            var telepathBadgeFileIds: [Int64] = []
+            var telepathBadges: TelepathBadgesView.Split = .empty
             var telepathBadgesContext: AccountContext?
             if case .threatSelfAsSaved = item.aliasHandling, item.peer.id == item.context.accountPeerId {
             } else if case let .account(accountContext) = item.context {
                 telepathBadgesContext = accountContext
-                telepathBadgeFileIds = TelepathBadgesView.fileIds(peer: item.peer)
+                telepathBadges = TelepathBadgesView.split(peer: item.peer)
             }
 
             var titleIconsWidth: CGFloat = 0.0
-            if !telepathBadgeFileIds.isEmpty {
-                titleIconsWidth += 8.0 + TelepathBadgesView.width(count: telepathBadgeFileIds.count, iconSide: 20.0, spacing: 2.0) // the status is drawn 4 wider than it reserves
+            if !telepathBadges.right.isEmpty {
+                titleIconsWidth += 8.0 + TelepathBadgesView.width(count: telepathBadges.right.count, iconSide: 20.0, spacing: 2.0) // the status is drawn 4 wider than it reserves
+            }
+            if !telepathBadges.left.isEmpty {
+                titleIconsWidth += 4.0 + TelepathBadgesView.width(count: telepathBadges.left.count, iconSide: 20.0, spacing: 2.0)
             }
             if let verifiedIcon = verifiedIcon {
                 titleIconsWidth += 4.0
@@ -1615,6 +1620,25 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                     
                     var titleLeftOffset: CGFloat = 0.0
                     var nextIconX: CGFloat = titleFrame.maxX
+                    // Telepath: the `.left` badges first, where the title starts; the title (and a verification icon
+                    // before it) moves right by their width.
+                    if !telepathBadges.left.isEmpty, let telepathBadgesContext {
+                        let telepathLeftBadgesView: TelepathBadgesView
+                        if let current = strongSelf.telepathLeftBadgesView {
+                            telepathLeftBadgesView = current
+                        } else {
+                            telepathLeftBadgesView = TelepathBadgesView()
+                            strongSelf.containerNode.view.addSubview(telepathLeftBadgesView)
+                            strongSelf.telepathLeftBadgesView = telepathLeftBadgesView
+                        }
+                        let leftBadgesSize = telepathLeftBadgesView.update(context: telepathBadgesContext, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadges.left, iconSide: 20.0, spacing: 2.0, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, particleColor: item.presentationData.theme.list.itemAccentColor, isVisibleForAnimations: strongSelf.visibilityStatus)
+                        transition.updateFrame(view: telepathLeftBadgesView, frame: CGRect(origin: CGPoint(x: titleFrame.minX, y: floorToScreenPixels(titleFrame.midY - leftBadgesSize.height / 2.0)), size: leftBadgesSize))
+                        titleLeftOffset += leftBadgesSize.width + 4.0
+                        nextIconX += leftBadgesSize.width + 4.0
+                    } else if let telepathLeftBadgesView = strongSelf.telepathLeftBadgesView {
+                        strongSelf.telepathLeftBadgesView = nil
+                        telepathLeftBadgesView.removeFromSuperview()
+                    }
                     if let verifiedIcon {
                         let animationCache = item.context.animationCache
                         let animationRenderer = item.context.animationRenderer
@@ -1654,7 +1678,8 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                             containerSize: CGSize(width: 16.0, height: 16.0)
                         )
                         
-                        verifiedIconTransition.updateFrame(view: verifiedIconView, frame: CGRect(origin: CGPoint(x: titleFrame.minX, y: floorToScreenPixels(titleFrame.midY - iconSize.height / 2.0)), size: iconSize))
+                        // Telepath: after the `.left` badges (`titleLeftOffset`), when there are any.
+                        verifiedIconTransition.updateFrame(view: verifiedIconView, frame: CGRect(origin: CGPoint(x: titleFrame.minX + titleLeftOffset, y: floorToScreenPixels(titleFrame.midY - iconSize.height / 2.0)), size: iconSize))
                       
                         titleLeftOffset += iconSize.width + 4.0
                         nextIconX += iconSize.width + 4.0
@@ -1714,8 +1739,8 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                         credibilityIconView.removeFromSuperview()
                     }
 
-                    // Telepath: the badges after the name and its status.
-                    if !telepathBadgeFileIds.isEmpty, let telepathBadgesContext {
+                    // Telepath: the `.right` badges after the name and its status.
+                    if !telepathBadges.right.isEmpty, let telepathBadgesContext {
                         let telepathBadgesView: TelepathBadgesView
                         if let current = strongSelf.telepathBadgesView {
                             telepathBadgesView = current
@@ -1724,7 +1749,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                             strongSelf.containerNode.view.addSubview(telepathBadgesView)
                             strongSelf.telepathBadgesView = telepathBadgesView
                         }
-                        let badgesSize = telepathBadgesView.update(context: telepathBadgesContext, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadgeFileIds, iconSide: 20.0, spacing: 2.0, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, particleColor: item.presentationData.theme.list.itemAccentColor, isVisibleForAnimations: strongSelf.visibilityStatus)
+                        let badgesSize = telepathBadgesView.update(context: telepathBadgesContext, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadges.right, iconSide: 20.0, spacing: 2.0, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, particleColor: item.presentationData.theme.list.itemAccentColor, isVisibleForAnimations: strongSelf.visibilityStatus)
                         transition.updateFrame(view: telepathBadgesView, frame: CGRect(origin: CGPoint(x: nextIconX + 4.0, y: floorToScreenPixels(titleFrame.midY - badgesSize.height / 2.0)), size: badgesSize))
                     } else if let telepathBadgesView = strongSelf.telepathBadgesView {
                         strongSelf.telepathBadgesView = nil
@@ -2111,11 +2136,22 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
         }
         
         var titleLeftOffset: CGFloat = 0.0
+        // Telepath: the `.left` badges lead the row, as in the layout.
+        if let telepathLeftBadgesView = self.telepathLeftBadgesView {
+            transition.updateFrame(view: telepathLeftBadgesView, frame: CGRect(origin: CGPoint(x: leftInset + revealOffset + editingOffset, y: telepathLeftBadgesView.frame.minY), size: telepathLeftBadgesView.bounds.size))
+            titleLeftOffset += telepathLeftBadgesView.bounds.size.width + 4.0
+        }
         if let verifiedIconView = self.verifiedIconView {
-            transition.updateFrame(view: verifiedIconView, frame: CGRect(origin: CGPoint(x: leftInset + revealOffset + editingOffset, y: verifiedIconView.frame.minY), size: verifiedIconView.bounds.size))
+            // Telepath: after the `.left` badges.
+            transition.updateFrame(view: verifiedIconView, frame: CGRect(origin: CGPoint(x: leftInset + revealOffset + editingOffset + titleLeftOffset, y: verifiedIconView.frame.minY), size: verifiedIconView.bounds.size))
             titleLeftOffset += verifiedIconView.bounds.size.width + 4.0
         }
         
+        // Telepath: the `.right` badges keep their place after the name, so they move with it.
+        let telepathTitleDeltaX = leftInset + revealOffset + editingOffset + titleLeftOffset - self.titleNode.frame.minX
+        if let telepathBadgesView = self.telepathBadgesView {
+            transition.updateFrame(view: telepathBadgesView, frame: telepathBadgesView.frame.offsetBy(dx: telepathTitleDeltaX, dy: 0.0))
+        }
         transition.updateFrame(node: self.titleNode, frame: CGRect(origin: CGPoint(x: leftInset + revealOffset + editingOffset + titleLeftOffset, y: self.titleNode.frame.minY), size: self.titleNode.bounds.size))
         transition.updateFrame(node: self.statusNode, frame: CGRect(origin: CGPoint(x: leftInset + revealOffset + editingOffset, y: self.statusNode.frame.minY), size: self.statusNode.bounds.size))
         

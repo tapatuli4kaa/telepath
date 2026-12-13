@@ -88,6 +88,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEPATH_API_ID: ${{ secrets.TELEPATH_API_ID }}
           TELEPATH_API_HASH: ${{ secrets.TELEPATH_API_HASH }}
+          TELEPATH_BADGES_CLIENT_KEY: ${{ secrets.TELEPATH_BADGES_CLIENT_KEY }}
         run: |
           set -e
           cd /Users/Shared/telegram-ios
@@ -95,6 +96,11 @@ jobs:
             echo "::error::set TELEPATH_API_ID and TELEPATH_API_HASH repository secrets (my.telegram.org)"; exit 1
           fi
           sed -i '' "s/TELEPATH_API_ID/$TELEPATH_API_ID/; s/TELEPATH_API_HASH/$TELEPATH_API_HASH/" build-system/telepath-configuration.json
+          # the key that signs the app's requests to telepath.lol/api (/etc/telepath-badges/client.key on the server).
+          if ! [[ "$TELEPATH_BADGES_CLIENT_KEY" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::set the TELEPATH_BADGES_CLIENT_KEY repository secret (64 hex characters, from /etc/telepath-badges/client.key)"; exit 1
+          fi
+          sed -i '' "s/TELEPATH_BADGES_CLIENT_KEY/$TELEPATH_BADGES_CLIENT_KEY/" submodules/TelegramCore/Sources/Telepath/TelepathServerClient.swift
 
           APP_VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["app"])')
           # sequential build number = published releases + 1, so failed or

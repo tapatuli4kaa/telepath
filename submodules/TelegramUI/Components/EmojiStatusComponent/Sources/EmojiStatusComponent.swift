@@ -850,10 +850,21 @@ public final class StarsEffectLayer: SimpleLayer {
         self.emitterLayer.emitterCells = [emitter]
     }
     
+    // Telepath: what the emitter was last set up for. a re-render with the same colour and size leaves the running
+    // emitter alone (a new seed restarted its particles, each fading in from nothing, so a view re-rendered often, as a
+    // profile title with badges beside it is, showed none); a new colour sets the cell up again.
+    private var telepathAppliedColor: UIColor?
+    private var telepathAppliedSize: CGSize?
+
     public func update(color: UIColor, size: CGSize) {
-        if self.emitterLayer.emitterCells == nil {
+        if self.emitterLayer.emitterCells != nil, self.telepathAppliedColor == color, self.telepathAppliedSize == size {
+            return
+        }
+        if self.emitterLayer.emitterCells == nil || self.telepathAppliedColor != color {
             self.setup(color: color, size: size)
         }
+        self.telepathAppliedColor = color
+        self.telepathAppliedSize = size
         self.emitterLayer.seed = UInt32.random(in: .min ..< .max)
         self.emitterLayer.emitterShape = .circle
         self.emitterLayer.emitterSize = size
