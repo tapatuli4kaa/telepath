@@ -92,6 +92,8 @@ public struct TelepathStrings {
     public var settingsProfilesInfo: String { return self.text("Save telepath's switches as a named profile, switch between profiles in one tap, and share them as a file.", "Сохраняйте переключатели telepath как именованный профиль, переключайтесь между профилями в одно нажатие и делитесь ими файлом.") }
     public var settingsDebugHeader: String { return self.text("DEBUG", "ОТЛАДКА") }
     public var settingsCrashLogs: String { return self.text("Crash Logs", "Журналы сбоев") }
+    public var settingsReloadBadges: String { return self.text("Reset Badge Cache and Reload", "Сбросить кэш бейджей и обновить") }
+    public var settingsReloadBadgesDone: String { return self.text("Badge cache cleared, reloading badges", "Кэш бейджей сброшен, бейджи обновляются") }
 
     // MARK: - Settings
 

@@ -8,6 +8,7 @@ import TelegramUIPreferences
 import ItemListUI
 import PresentationDataUtils
 import AccountContext
+import UndoUI
 
 // Telepath's settings: a main page with the feature groups, laid out as Patchgram's, without icons. Every page is a
 // list of plain rows (`TelepathSettingsRow`) built from the current values; a row's id says what it does.
@@ -18,6 +19,8 @@ private enum TelepathSettingsRow: Equatable {
     /// A value picked by tapping through the options.
     case choice(String, String)
     case link(String)
+    /// Telepath: a button that does something at once, in the accent colour.
+    case action(String)
     case info(String)
 }
 
@@ -54,6 +57,10 @@ private struct TelepathSettingsEntry: ItemListNodeEntry {
             })
         case let .link(title):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: {
+                arguments.select(id)
+            })
+        case let .action(title):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 arguments.select(id)
             })
         case let .info(text):
@@ -383,6 +390,7 @@ private func telepathAppSettingsController(context: AccountContext) -> ViewContr
             b.add(id: b.id(5), .info(strings.settingsShowTouchesInfo))
             b.header(strings.settingsDebugHeader)
             b.add(id: b.id(1), .link(strings.settingsCrashLogs))
+            b.add(id: b.id(2), .action(strings.settingsReloadBadges))
             return b.entries
         }, toggle: { id, value in
             switch id {
@@ -398,6 +406,11 @@ private func telepathAppSettingsController(context: AccountContext) -> ViewContr
                 push(telepathSettingsProfilesController(context: context))
             } else if id == 201 {
                 push(telepathCrashLogsController(context: context))
+            } else if id == 202 {
+                TelepathBadgeStore.shared.reload()
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                let strings = TelepathStrings(presentationData.strings)
+                context.sharedContext.presentGlobalController(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: strings.settingsReloadBadgesDone, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), nil)
             } else if id == 101 {
                 switch TelepathFlags.menuLanguage {
                 case .automatic:

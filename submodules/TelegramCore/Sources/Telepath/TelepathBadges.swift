@@ -105,6 +105,21 @@ public final class TelepathBadgeStore {
         return nil
     }
 
+    /// Forgets every stored answer, on disk too, and asks again about everyone it knew. Badges on screen stay until the
+    /// new answers arrive, which then come out through `updated` (a revoked badge as an empty list).
+    public func reload() {
+        self.lock.lock()
+        let userIds = Array(self.entries.keys)
+        self.entries.removeAll()
+        self.lock.unlock()
+        if let cacheUrl = self.cacheUrl {
+            try? FileManager.default.removeItem(at: cacheUrl)
+        }
+        for userId in userIds {
+            self.request(userId: userId)
+        }
+    }
+
     private func request(userId: Int64) {
         self.lock.lock()
         if self.pending.contains(userId) {
