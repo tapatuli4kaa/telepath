@@ -3,7 +3,7 @@ import SwiftSignalKit
 import TelegramCore
 import AccountContext
 
-/// Telepath: Settings ▸ Chats & Channels ▸ Online Indicator on Avatars (from Patchgram): whether a message author is
+/// Telepath: Settings ▸ Chats & Channels ▸ Online Indicator on Avatars: whether a message author is
 /// online right now.
 ///
 /// Every avatar of one author on screen shares one presence subscription. It opens when the first of

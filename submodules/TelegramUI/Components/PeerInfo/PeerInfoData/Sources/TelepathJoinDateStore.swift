@@ -6,8 +6,8 @@ import AccountContext
 import TelegramPresentationData
 import TelegramStringFormatting
 
-// Telepath: when somebody joined a channel or group, for the join-date profile rows (ported from Patchgram's
-// PatchgramChannelJoinDateStore). It lives here, in PeerInfoData, so that both the classic profile (PeerInfoScreen)
+// Telepath: when somebody joined a channel or group, for the join-date profile rows.
+// It lives here, in PeerInfoData, so that both the classic profile (PeerInfoScreen)
 // and Profile v2 (ProfileScreen) can use it.
 //
 // Two callers share it. A channel or group profile asks about this account's own membership; a member's profile

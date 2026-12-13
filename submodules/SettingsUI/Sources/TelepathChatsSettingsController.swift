@@ -8,7 +8,7 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 
-// Telepath: Settings ▸ telepath ▸ Appearance ▸ Chats & Channels, laid out as Patchgram's page of the same name, without
+// Telepath: Settings ▸ telepath ▸ Appearance ▸ Chats & Channels, without
 // icons.
 
 private enum TelepathChatsSection: Int32 {

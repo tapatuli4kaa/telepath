@@ -1539,7 +1539,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         // Telepath: copy the document id of a sticker message, or of the custom emoji in a message's text (badges are
-        // given out by it). Ported from Patchgram's "Copy Sticker ID"; always shown.
+        // given out by it). Always shown.
         if messages.count == 1 {
             let telepathIdStrings = TelepathStrings(chatPresentationInterfaceState.strings)
             if let stickerFile = message.effectiveMedia.compactMap({ $0 as? TelegramMediaFile }).first(where: { $0.isSticker || $0.isCustomEmoji }) {

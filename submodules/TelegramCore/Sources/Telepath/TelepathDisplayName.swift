@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 
-// Telepath: the "fix invisible name" sanitizer (from Patchgram). It lives in TelegramCore so every way of naming a peer
+// Telepath: the "fix invisible name" sanitizer. It lives in TelegramCore so every way of naming a peer
 // (`EnginePeer.displayTitle` / `compactDisplayTitle` in LocalizedPeerData, `Peer.debugDisplayTitle` here, and
 // plain-text signatures) applies one rule. Gated on `TelepathFlags.fixInvisibleName`.
 

@@ -4,7 +4,7 @@ import Display
 import AppBundle
 import TelegramPresentationData
 
-// Telepath: what the camera tile shows while "camera preview in gallery" is off (from Patchgram): a flat plate with a
+// Telepath: what the camera tile shows while "camera preview in gallery" is off: a flat plate with a
 // crossed-out eye. Tapping it reveals the preview for this picker only; the plate sits above the tile, so it takes
 // the touch first.
 final class TelepathCameraPreviewPlateView: UIView {

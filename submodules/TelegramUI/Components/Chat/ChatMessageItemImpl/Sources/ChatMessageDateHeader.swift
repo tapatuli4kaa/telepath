@@ -1097,7 +1097,7 @@ public final class ChatMessageAvatarHeader: ListViewItemHeader {
 
 private let avatarFont = avatarPlaceholderFont(size: 16.0)
 
-// Telepath: Settings ▸ Chats & Channels ▸ Online Indicator on Avatars (Patchgram's). A dot only for a person who can
+// Telepath: Settings ▸ Chats & Channels ▸ Online Indicator on Avatars. A dot only for a person who can
 // be online: not for the account itself, bots, service accounts or deleted accounts, not for a channel or group
 // posting as itself (not a user), and not in previews and ads.
 private func telepathCanDisplayOnlineMarker(context: AccountContext, peer: EnginePeer?, adMessageId: EngineMessage.Id?, presentationData: ChatPresentationData, controllerInteraction: ChatControllerInteraction?) -> Bool {

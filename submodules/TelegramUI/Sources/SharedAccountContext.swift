@@ -450,7 +450,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             updatedPresentationData(accountManager: self.accountManager, applicationInForeground: self.applicationBindings.applicationInForeground, systemUserInterfaceStyle: mainWindow?.systemUserInterfaceStyle ?? .single(.light))
         )
         // Telepath: Compact Chat List changes the chat list rows' heights, which nothing on screen would notice.
-        // Republishing the presentation data with a fresh theme instance relays every list out, as Patchgram does.
+        // Republishing the presentation data with a fresh theme instance relays every list out.
         let telepathRefreshCount = Atomic<Int>(value: -1)
         let telepathRefresh: Signal<Int, NoError> = TelepathFlags.compactChatListSignal
         |> map { _ -> Int in

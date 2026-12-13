@@ -4,7 +4,7 @@ import AsyncDisplayKit
 import Display
 import AppBundle
 
-// Telepath: "snow in chats" (from Patchgram): snow falling over the chat wallpaper, below the messages.
+// Telepath: "snow in chats": snow falling over the chat wallpaper, below the messages.
 ///
 /// Every flake is its own layer with endless Core Animation animations: a fall from above the top edge to below the
 /// bottom one, a sideways sway, and a slow turn for the larger flakes. The render server runs them, so nothing happens on

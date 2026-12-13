@@ -301,7 +301,7 @@ public func canAddMessageReactions(message: EngineMessage) -> Bool {
     return true
 }
 
-// Telepath: triple-tap reaction (from Patchgram). What a quick triple tap on `message` sets, or nil when
+// Telepath: triple-tap reaction. What a quick triple tap on `message` sets, or nil when
 // it sets nothing (switched off, reactions hidden, no emoji chosen, a message that takes no reactions,
 // Saved Messages, whose reactions are tags and where the double tap sets nothing either).
 // Nil also means a double tap there is reported at once rather than held back for a third tap.

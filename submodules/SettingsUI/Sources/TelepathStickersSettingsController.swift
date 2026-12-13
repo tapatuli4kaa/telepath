@@ -11,10 +11,9 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 
-// Telepath: Settings ▸ telepath ▸ Stickers, Emoji & Keyboard, laid out as Patchgram's "Stickers & Emojis & Keyboard"
-// page, without icons. Patchgram's "Add Caption for Sticker" and sticker downloads are not ported.
+// Telepath: Settings ▸ telepath ▸ Stickers, Emoji & Keyboard, without icons. Adding a caption to a sticker and sticker downloads are not here.
 
-/// The input panel buttons, in Patchgram's order. Article and Send As are stored as "hide" options and shown inverted.
+/// The input panel buttons, in this order. Article and Send As are stored as "hide" options and shown inverted.
 private enum TelepathKeyboardButton: Int32, CaseIterable {
     case attach
     case commands
@@ -285,7 +284,7 @@ func telepathStickersSettingsController(context: AccountContext) -> ViewControll
 
 // MARK: - Slider row
 
-/// A row with a title, the value on the right and a slider under them; ported from Patchgram's value slider item.
+/// A row with a title, the value on the right and a slider under them.
 private final class TelepathValueSliderItem: ListViewItem, ItemListItem {
     let theme: PresentationTheme
     let systemStyle: ItemListSystemStyle

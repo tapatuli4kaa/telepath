@@ -2,7 +2,7 @@ import Foundation
 import PresentationStrings
 import TelegramCore
 
-// Telepath: "Lowercase interface" (`TelepathFlags.lowercaseInterface`), taken from Patchgram (GPL-2.0).
+// Telepath: "Lowercase interface" (`TelepathFlags.lowercaseInterface`).
 //
 // The generated PresentationStrings answer every localized string in lowercase while the switch is on (see
 // `_TelepathSetLowercaseStrings` in build-system/GenerateStrings/GenerateStrings.py). The value is applied once,

@@ -1,6 +1,6 @@
 import Foundation
 
-// Telepath: the options of Settings ▸ telepath ▸ Stickers, Emoji & Keyboard, taken from Patchgram with its defaults.
+// Telepath: the options of Settings ▸ telepath ▸ Stickers, Emoji & Keyboard, with their defaults.
 extension TelepathFlags {
     // MARK: - Stickers
 

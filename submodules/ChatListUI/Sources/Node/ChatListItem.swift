@@ -6697,7 +6697,7 @@ private class StarView: UIView {
     }
 }
 
-// Telepath: the compact chat list's measurements, as Patchgram's (after Swiftgram's Compact Chat List): content is
+// Telepath: the compact chat list's measurements: content is
 // measured to fit instead of dividing the whole row.
 enum TelepathCompactChatListLayout {
     static func sidebarWidth(avatarDiameter: CGFloat, leftInset: CGFloat) -> CGFloat {

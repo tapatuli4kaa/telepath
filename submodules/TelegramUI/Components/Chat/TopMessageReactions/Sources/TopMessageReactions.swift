@@ -271,7 +271,7 @@ public func topMessageReactions(context: AccountContext, message: EngineRawMessa
         }
     }
 
-    // Telepath: "hide suggested" (as patchgram's): nothing is offered, so the menu opens without a reaction bar.
+    // Telepath: "hide suggested": nothing is offered, so the menu opens without a reaction bar.
     // the saved messages' tag bar above is a different thing and keeps working.
     if TelepathFlags.hideSuggestedReactions {
         return .single([])
@@ -498,7 +498,7 @@ public func topMessageReactions(context: AccountContext, message: EngineRawMessa
     }
 }
 
-/// Telepath (from patchgram's "suggest reaction"): brings the quick reactions chosen in the appearance settings to the
+/// Telepath ("suggest reaction"): brings the quick reactions chosen in the appearance settings to the
 /// front of the bar, in their order.
 ///
 /// reordering alone is not enough: a chat with no restrictions gets the account's top reactions, and a reaction the

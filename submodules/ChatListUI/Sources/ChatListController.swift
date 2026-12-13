@@ -2403,7 +2403,8 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             return
         }
         
-        #if true && DEBUG
+        // Telepath: telepath's ci builds are debug builds; this developer leak check popped up for users.
+        #if false && DEBUG
         DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + 1.0, execute: { [weak self] in
             guard let strongSelf = self else {
                 return

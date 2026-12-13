@@ -16,8 +16,8 @@ import EntityKeyboard
 
 // Telepath: the quick reactions of telepath's appearance settings (`TelepathFlags.quickReactions`), shown the way a
 // message's context menu draws them: the reaction bar above an incoming message, on the chat wallpaper. a tap on a
-// reaction opens the picker to replace it, a long press drags it to another place. ported from patchgram's
-// `PatchgramSuggestReactionPreviewItem`, laid out on the main queue as telegram's `ReactionChatPreviewItem` is.
+// reaction opens the picker to replace it, a long press drags it to another place.
+// laid out on the main queue as telegram's `ReactionChatPreviewItem` is.
 
 public final class TelepathQuickReactionsPreviewItem: ListViewItem, ItemListItem {
     let context: AccountContext

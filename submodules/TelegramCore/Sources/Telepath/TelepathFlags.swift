@@ -1,7 +1,7 @@
 import Foundation
 import SwiftSignalKit
 
-/// Telepath's appearance options (Settings ▸ telepath ▸ Appearance), many of them taken from Patchgram.
+/// Telepath's appearance options (Settings ▸ telepath ▸ Appearance).
 ///
 /// They live here, in TelegramCore, because some are read by the core itself (ads) and the rest by UI modules that all
 /// import TelegramCore. Each value is read from the app's user defaults once and then served from memory, since chat
@@ -226,7 +226,7 @@ public enum TelepathFlags {
         set { setString("tripleTapReaction", newValue) }
     }
 
-    /// no reaction bar in a message's context menu (as patchgram's "hide suggested"). the saved messages' tag bar
+    /// no reaction bar in a message's context menu ("hide suggested"). the saved messages' tag bar
     /// stays.
     public static var hideSuggestedReactions: Bool {
         get { return bool("hideSuggestedReactions", false) }
@@ -234,7 +234,7 @@ public enum TelepathFlags {
     }
 
     /// the context menu's reaction bar keeps telegram's own order (the account's top reactions, the chat's allowed
-    /// set) instead of leading with `quickReactions` (as patchgram's "telegram's suggestions").
+    /// set) instead of leading with `quickReactions` ("telegram's suggestions").
     public static var serverSuggestedReactions: Bool {
         get { return bool("serverSuggestedReactions", false) }
         set { setBool("serverSuggestedReactions", newValue) }

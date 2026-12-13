@@ -13,7 +13,7 @@ import HorizontalTabsComponent
 import HeaderPanelContainerComponent
 
 // Telepath: the live previews at the top of the appearance settings' tabs and chat folders sections, ported from
-// patchgram's `PatchgramTabsPreviewItem` and `PatchgramFoldersPreviewItem`: the real tab bar and folder strip
+// the tabs and folders previews: the real tab bar and folder strip
 // components, drawn with sample tabs and folders and following the section's switches. both are laid out on the main
 // queue, since their views are main-thread-only.
 
@@ -415,7 +415,7 @@ private final class TelepathFoldersPreviewItemNode: ListViewItemNode {
 
 // MARK: - Shared
 
-// the plain block background of a preview row that starts its section (rounded at the top, as patchgram draws it).
+// the plain block background of a preview row that starts its section (rounded at the top).
 private func telepathApplyPreviewBackground(backgroundNode: ASDisplayNode, maskNode: ASImageNode, theme: PresentationTheme, params: ListViewItemLayoutParams, insets: UIEdgeInsets, contentHeight: CGFloat) {
     let hasCorners = itemListHasRoundedBlockLayout(params)
     backgroundNode.backgroundColor = theme.list.itemBlocksBackgroundColor

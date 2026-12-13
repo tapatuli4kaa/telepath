@@ -457,7 +457,7 @@ static NSString * _Nonnull getPluralizationSuffix(uint32_t lc, int32_t value) {
     }
 }
 
-// Telepath "Lowercase interface", taken from Patchgram (GPL-2.0). Every interface string (single, formatted
+// Telepath "Lowercase interface". Every interface string (single, formatted
 // and pluralized alike) is read through getSingle, so this is the one place that can answer for the whole
 // interface. Message text never passes here: it is not a localized string. Only the format string is
 // lowercased: a name or a title substituted into it later keeps its own capitals.

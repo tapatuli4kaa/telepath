@@ -6824,8 +6824,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 let chatTheme = resolution.chatTheme
                 let useDarkAppearance = resolution.useDarkAppearance
                 var resolvedLook = resolution.look
-                // Telepath: keep all peer theme/color resolution above intact and suppress only the final background
-                // (as Patchgram). Cached preferences survive, so switching off restores them; a host's wallpaper, a
+                // Telepath: keep all peer theme/color resolution above intact and suppress only the final background.
+                // Cached preferences survive, so switching off restores them; a host's wallpaper, a
                 // forced one and the bubble-free page still win.
                 if disableCustomBackground, externalLook == nil, strongSelf.forcedWallpaper == nil, resolvedLook.bubbleCorners.bubbleMode {
                     resolvedLook.wallpaper = presentationData.chatWallpaper

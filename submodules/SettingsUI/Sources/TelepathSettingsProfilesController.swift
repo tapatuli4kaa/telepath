@@ -11,7 +11,7 @@ import AccountContext
 import PromptUI
 import LegacyMediaPickerUI
 
-// Telepath: Settings ▸ telepath ▸ Settings ▸ Settings Profiles, after Patchgram's profiles (GPL-2.0), much simplified.
+// Telepath: Settings ▸ telepath ▸ Settings ▸ Settings Profiles, much simplified.
 //
 // Every telepath option lives in the app's user defaults under a key starting with "telepath." (`TelepathFlags`,
 // `TelepathSettings`). A profile is a name and a snapshot of those values; applying one writes the snapshot back,

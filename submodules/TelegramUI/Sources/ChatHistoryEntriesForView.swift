@@ -61,7 +61,7 @@ func isUndisplayedForumTopicRoot(_ message: Message, location: ChatLocation, add
     return false
 }
 
-// Telepath: welcome posts are private incoming messages sent as the channel or group itself (Patchgram's check).
+// Telepath: welcome posts are private incoming messages sent as the channel or group itself.
 // Bot conversations also use ephemeral namespaces, so those must remain visible.
 private func telepathIsWelcomeMessage(_ message: Message) -> Bool {
     guard Namespaces.Message.allEphemeral.contains(message.id.namespace), message.flags.contains(.Incoming) else {

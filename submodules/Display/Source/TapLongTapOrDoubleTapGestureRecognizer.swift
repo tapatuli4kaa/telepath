@@ -95,7 +95,7 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
     private var timer: Foundation.Timer?
     public private(set) var lastRecognizedGestureAndLocation: (TapLongTapOrDoubleTapGesture, CGPoint)?
     
-    /// Telepath: triple-tap reaction (from Patchgram). Asked when a second tap lands: true holds the double tap until the
+    /// Telepath: triple-tap reaction. Asked when a second tap lands: true holds the double tap until the
     /// triple-tap window passes, so that a third tap can be reported instead. A triple tap is reported as
     /// `.doubleTap` with `lastRecognizedTripleTap` set, which keeps every existing `switch` over the
     /// gesture exhaustive. Nil or false: a double tap is reported the moment the second tap lands, as before.

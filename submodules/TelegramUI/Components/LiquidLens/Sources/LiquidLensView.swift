@@ -6,7 +6,7 @@ import GlassBackgroundComponent
 
 /// The lens's resting selection: the backdrop through a color matrix.
 ///
-/// Telepath: as before Telegram 13.2 (the fix is Patchgram's). 13.2 copied iOS 27's `_UITabSelectionView` treatment (the
+/// Telepath: as before Telegram 13.2. 13.2 copied iOS 27's `_UITabSelectionView` treatment (the
 /// backdrop at a quarter of the resolution in a group of its own, blurred, then a darkening matrix), which crushed the
 /// selection under the glass tab bar to flat black and lost its rounded ends.
 private final class RestingBackgroundView: UIVisualEffectView {
@@ -360,7 +360,7 @@ public final class LiquidLensView: UIView {
                 }
             }
 
-            // Telepath: the resting tint from before 13.2 (Patchgram's fix), where the lens has it.
+            // Telepath: the resting tint from before 13.2, where the lens has it.
             if lensView.responds(to: NSSelectorFromString("setRestingBackgroundColor:")) {
                 lensView.setValue(UIColor(white: 0.0, alpha: 0.1), forKey: "restingBackgroundColor")
             }

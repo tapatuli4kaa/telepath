@@ -3,7 +3,7 @@ import Postbox
 import SwiftSignalKit
 
 // Telepath: chats pinned beyond the server's pinned-dialogs limit (`pinned_dialogs_count_max`,
-// `pinned_infolder_count_max`, higher with Premium), ported from Patchgram's PatchgramLocalPinnedChats; on while
+// `pinned_infolder_count_max`, higher with Premium); on while
 // `TelepathFlags.unlimitedPinnedChats` is.
 //
 // A local pin is an ordinary entry of Postbox's pinned list, so the chat list, Unpin and drag
@@ -54,7 +54,7 @@ enum TelepathLocalPinnedChats {
         var items: [OrderedItemListEntry] = []
         for peerId in peerIds {
             // The entry only marks the pin as local. RecentPeerItem is reused as an existing Codable
-            // payload (as Patchgram's inline bots list does) and its rating means nothing here.
+            // payload (as an inline bots list does) and its rating means nothing here.
             if let entry = CodableEntry(RecentPeerItem(rating: 0.0)) {
                 items.append(OrderedItemListEntry(id: RecentPeerItemId(peerId).rawValue, contents: entry))
             }

@@ -2137,7 +2137,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         )
         
         // Telepath: the history is filtered again when the welcome or join message is switched off or on (folded
-        // into an existing input, as Patchgram does: the transition's argument list is at its limit).
+        // into an existing input: the transition's argument list is at its limit).
         let contentSettings = combineLatest(
             self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ContentSettings()),
             TelepathFlags.disableWelcomeMessageSignal,

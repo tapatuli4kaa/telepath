@@ -108,14 +108,18 @@ jobs:
 
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           START=$SECONDS
+          # the whole log goes to a file as well, for the error report below. --continueOnError lets one
+          # failed run show every compile error instead of the first.
+          set -o pipefail
           python3 -u build-system/Make/Make.py \
             --cacheDir="$HOME/.cache/telepath-work" \
             --bazelUserRoot=/private/var/tmp/_bazel_containerhost \
             build \
+            --continueOnError \
             --configurationPath=build-system/telepath-configuration.json \
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration="$CONFIGURATION" \
-            --buildNumber="$BUILD_NUMBER"
+            --buildNumber="$BUILD_NUMBER" 2>&1 | tee "$RUNNER_TEMP/build.log"
 
           echo "$CONFIGURATION build took $((SECONDS - START))s. Restored cache: $RESTORED_CACHE" >> "$GITHUB_STEP_SUMMARY"
           mkdir -p "$GITHUB_WORKSPACE/out"
@@ -140,6 +144,12 @@ jobs:
             rm -rf "$STRIP_DIR"
           fi
           ls -la "$GITHUB_WORKSPACE/out"
+
+      # compile errors as annotations: they show on the run's page and can be read through the public api
+      # (check-runs/<job id>/annotations) without signing in.
+      - name: report compile errors
+        if: ${{ failure() && steps.compile.outcome == 'failure' }}
+        run: python3 build-system/Make/TelepathErrorReport.py "$RUNNER_TEMP/build.log"
 
       - uses: actions/upload-artifact@v4
         with:

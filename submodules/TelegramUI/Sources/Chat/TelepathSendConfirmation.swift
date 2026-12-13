@@ -8,8 +8,8 @@ import PresentationDataUtils
 import ContextUI
 import StickerPeekUI
 
-// Telepath: "confirm before sending" stickers, GIFs, voice and round messages (settings ▸ stickers, emoji & keyboard),
-// taken from Patchgram. The question is asked before anything is sent, so Cancel leaves the draft as it was.
+// Telepath: "confirm before sending" stickers, GIFs, voice and round messages (settings ▸ stickers, emoji & keyboard).
+// The question is asked before anything is sent, so Cancel leaves the draft as it was.
 extension ChatControllerImpl {
     /// Asks before `completion` sends, when `enabled`; otherwise sends at once.
     func telepathConfirmMediaSending(enabled: Bool, text: String, completion: @escaping () -> Void) {

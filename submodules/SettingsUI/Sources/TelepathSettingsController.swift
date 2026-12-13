@@ -11,7 +11,7 @@ import AccountContext
 import UndoUI
 import QuickReactionSetupController
 
-// Telepath's settings: a main page with the feature groups, laid out as Patchgram's, without icons. Every page is a
+// Telepath's settings: a main page with the feature groups, without icons. Every page is a
 // list of plain rows (`TelepathSettingsRow`) built from the current values; a row's id says what it does.
 
 private enum TelepathSettingsRow: Equatable {
@@ -23,7 +23,7 @@ private enum TelepathSettingsRow: Equatable {
     /// Telepath: a button that does something at once, in the accent colour.
     case action(String)
     case info(String)
-    // Telepath: the live previews of the appearance page (patchgram's): the tab bar, the folder strip and the quick
+    // Telepath: the live previews of the appearance page: the tab bar, the folder strip and the quick
     // reactions over a sample message.
     case tabsPreview(TelepathTabsPreviewState)
     case foldersPreview(TelepathFoldersPreviewState)
@@ -329,7 +329,7 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             b.add(id: b.id(5), .toggle(strings.appearanceOpenLastFolder, TelepathFlags.openLastFolder, enabled: true))
             b.add(id: b.id(6), .toggle(strings.appearanceFolderBadge, TelepathFlags.folderBadge, enabled: true))
 
-            // as patchgram's: the switches below "hide reactions" have nothing to do while it is on; the preview
+            // the switches below "hide reactions" have nothing to do while it is on; the preview
             // shows while the bar follows the chosen reactions (neither hidden nor telegram's own).
             b.header(strings.appearanceReactionsHeader)
             let hideReactions = TelepathFlags.hideReactions
@@ -465,7 +465,7 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
 }
 
 /// the quick reactions preview's message author: the account's own name, photo and colour on another id, so the
-/// message is drawn incoming, with its avatar and name (as patchgram's).
+/// message is drawn incoming, with its avatar and name.
 private func telepathQuickReactionsPreviewAuthor(accountPeer: EnginePeer?) -> TelegramUser {
     let authorId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(2))
     if let accountPeer, case let .user(user) = accountPeer {

@@ -121,7 +121,7 @@ public struct ChatListFilterIncludePeers: Equatable, Hashable {
     }
     
     /// Telepath: pins `peerId` in the folder on this device only, without making it a member (Unlimited Pinned
-    /// Chats, as Patchgram). A pinned peer that is not in `peers` is therefore a local pin: every pin that comes from
+    /// Chats). A pinned peer that is not in `peers` is therefore a local pin: every pin that comes from
     /// the server, or from `addPinnedPeer`, is also in `peers` (secret chats aside, which are local-only by kind).
     /// `apiFilter` leaves such pins out and `withLocalOnlyPeers` puts them back.
     public mutating func addLocalPinnedPeer(_ peerId: PeerId) {

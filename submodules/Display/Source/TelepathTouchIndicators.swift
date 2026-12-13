@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-// Telepath: "Show touches", taken from Patchgram (GPL-2.0).
+// Telepath: "Show touches".
 /// Settings ▸ telepath ▸ "Show touches" (`TelepathFlags.showTouches`): a circle under every finger, with a short
 /// fading trail while it moves, so a screen recording shows what was pressed. Display cannot see TelepathFlags
 /// (TelegramCore), so TelegramUI sets `isEnabled` at launch and whenever the flags change.

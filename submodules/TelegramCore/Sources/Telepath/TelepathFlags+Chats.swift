@@ -1,7 +1,7 @@
 import Foundation
 import SwiftSignalKit
 
-// Telepath: the options of Settings ▸ telepath ▸ Appearance ▸ Chats & Channels, taken from Patchgram with its defaults.
+// Telepath: the options of Settings ▸ telepath ▸ Appearance ▸ Chats & Channels, with their defaults.
 extension TelepathFlags {
     // MARK: - Chat list
 
@@ -114,7 +114,7 @@ extension TelepathFlags {
         return signal({ TelepathFlags.compactChatList })
     }
 
-    /// `chatListSwipeOptions` in bit 0 and `swipeToDeleteChat` in bit 1, as Patchgram publishes them to chat rows.
+    /// `chatListSwipeOptions` in bit 0 and `swipeToDeleteChat` in bit 1, as they are published to chat rows.
     public static var chatListSwipeSettings: Signal<Int32, NoError> {
         let updated: Signal<Void, NoError> = .single(Void()) |> then(TelepathFlags.updated)
         return updated
