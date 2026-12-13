@@ -306,6 +306,9 @@ def serve():
 
         def allowed(self, method):
             path = "/" + self.path.split("?", 1)[0].strip("/")
+            # builds from before telepath.lol ask bodya.me/telepath-badges/, which nginx marks; they may look up only.
+            if method == "GET" and self.headers.get("X-Telepath-Legacy") == "1":
+                return True
             if client_allowed(client_key, self.headers.get("X-Telepath-Client"), method, path):
                 return True
             self.reply(404)
