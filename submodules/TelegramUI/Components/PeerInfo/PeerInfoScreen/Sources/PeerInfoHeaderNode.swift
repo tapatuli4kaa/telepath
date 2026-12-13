@@ -774,13 +774,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
         }
 
-        // Telepath: the shown user's badges. Users only (not bots, groups or channels), and never the account's own
-        // Saved Messages; nil from the store (not loaded yet) shows none, and `updated` brings a relayout later.
+        // Telepath: the shown user's or channel's badges. Not bots or legacy groups, and never the account's own Saved
+        // Messages; nil from the store (not loaded yet) shows none, and `updated` brings a relayout later.
         var telepathLeftBadges: [TelepathBadge] = []
         var telepathRightBadges: [TelepathBadge] = []
         self.telepathBadgesUserId = nil
-        if case let .user(user) = peer, user.botInfo == nil, !(user.id == self.context.account.peerId && !self.isSettings && !self.isMyProfile) {
-            let telepathUserId = user.id.id._internalGetInt64Value()
+        if threadData == nil, let telepathUserId = TelepathBadgeStore.badgeId(peer: peer), !(peer?.id == self.context.account.peerId && !self.isSettings && !self.isMyProfile) {
             self.telepathBadgesUserId = telepathUserId
             if let badges = TelepathBadgeStore.shared.badges(userId: telepathUserId) {
                 telepathLeftBadges = Array(badges.filter({ $0.placement == .left }).prefix(telepathMaxBadgesPerSide))

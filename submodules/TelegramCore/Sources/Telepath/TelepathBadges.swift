@@ -210,3 +210,18 @@ public final class TelepathBadgeStore {
         return (badges, payload.exp)
     }
 }
+
+public extension TelepathBadgeStore {
+    /// The id a peer's badges are stored under: a user's own id (not a bot's), a channel's or supergroup's in the bot API's
+    /// form (-100…), which no user id can take. Nil for anyone else.
+    static func badgeId(peer: EnginePeer?) -> Int64? {
+        switch peer {
+        case let .user(user):
+            return user.botInfo == nil ? user.id.id._internalGetInt64Value() : nil
+        case let .channel(channel):
+            return -1000000000000 - channel.id.id._internalGetInt64Value()
+        default:
+            return nil
+        }
+    }
+}

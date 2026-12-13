@@ -1161,7 +1161,8 @@ final class ProfileScreenComponent: Component {
             // Telepath: the snapshot reads the badges at each layout; a change for the shown user lays it out again.
             self.telepathBadgesDisposable = (TelepathBadgeStore.shared.updated
             |> deliverOnMainQueue).startStrict(next: { [weak self] userId in
-                guard let self, case let .user(user) = self.component?.data?.peer, user.id.id._internalGetInt64Value() == userId else {
+                // Telepath: a channel's badges too (`TelepathBadgeStore.badgeId`).
+                guard let self, TelepathBadgeStore.badgeId(peer: self.component?.data?.peer) == userId else {
                     return
                 }
                 self.state?.updated(transition: .immediate)
@@ -1478,8 +1479,9 @@ final class ProfileScreenComponent: Component {
                 }
                 // Telepath: under the info card, the user's first badge that has a title: its emoji and the title, drawn as a
                 // verification's footer is.
-                if case let .user(user) = component.data?.peer, user.botInfo == nil, let telepathBadge = TelepathBadgeStore.shared.badges(userId: user.id.id._internalGetInt64Value())?.first(where: { !($0.title ?? "").isEmpty }), let telepathBadgeTitle = telepathBadge.title {
-                    stackSections.append(ProfileSectionStackView.Section(id: "telepathBadge", header: nil, rows: [], footer: .verification(PeerVerification(botId: user.id, iconFileId: telepathBadge.customEmojiFileId, description: telepathBadgeTitle, descriptionEntities: []))))
+                // A channel's or supergroup's too, but not on a forum topic's page.
+                if let peer = component.data?.peer, component.data?.threadData == nil, let telepathBadgeId = TelepathBadgeStore.badgeId(peer: peer), let telepathBadge = TelepathBadgeStore.shared.badges(userId: telepathBadgeId)?.first(where: { !($0.title ?? "").isEmpty }), let telepathBadgeTitle = telepathBadge.title {
+                    stackSections.append(ProfileSectionStackView.Section(id: "telepathBadge", header: nil, rows: [], footer: .verification(PeerVerification(botId: peer.id, iconFileId: telepathBadge.customEmojiFileId, description: telepathBadgeTitle, descriptionEntities: []))))
                 }
                 if !telepathRows.isEmpty {
                     var rows: [ProfileInfoCardView.Row] = []

@@ -795,6 +795,13 @@ func infoItems(
                         }
                     }))
                 }
+
+                // Telepath: the channel's first badge that has a title, under the description, as a user's shows.
+                if let telepathBadgeId = TelepathBadgeStore.badgeId(peer: .channel(channel)), let badge = TelepathBadgeStore.shared.badges(userId: telepathBadgeId)?.first(where: { !($0.title ?? "").isEmpty }), let badgeTitle = badge.title {
+                    let attributedPrefix = NSMutableAttributedString(string: "  ")
+                    attributedPrefix.addAttribute(ChatTextInputAttributes.customEmoji, value: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: badge.customEmojiFileId, file: nil), range: NSMakeRange(0, 1))
+                    items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: 990010, text: badgeTitle, entities: [], attributedPrefix: attributedPrefix))
+                }
                 
                 if let linkedCommunityData = data.linkedCommunityData, case .member = linkedCommunityData.peer.participationStatus {
                     items[.community]!.append(PeerInfoScreenCommunityItem(

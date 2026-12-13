@@ -13,12 +13,9 @@ import TelegramCore
 public final class TelepathBadgesView: UIView {
     public static let maxCount = 3
 
-    /// The user whose badges a row shows: a user who is not a bot.
+    /// The id whose badges a row shows: a user who is not a bot, or a channel (`TelepathBadgeStore.badgeId`).
     public static func userId(peer: EnginePeer?) -> Int64? {
-        guard case let .user(user) = peer, user.botInfo == nil else {
-            return nil
-        }
-        return user.id.id._internalGetInt64Value()
+        return TelepathBadgeStore.badgeId(peer: peer)
     }
 
     /// The badges to show for `peer`, at most `maxCount`. Empty until the store has them; it asks the server then, and

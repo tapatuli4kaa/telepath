@@ -32,12 +32,16 @@ extension ProfileSnapshot {
     init?(data: PeerInfoScreenData, context: AccountContext, presentationData: PresentationData, isOpenedFromChat: Bool, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)? = nil, videoCallsEnabled: Bool, callEntries: [ProfileCallEntry] = [], reaction: ProfileReactionState? = nil, accountIsFromUS: Bool = false, thread: ChatReplyThreadMessage? = nil, channelBoostLevel: Int? = nil, isMyProfile: Bool = false, canTranslateText: (String) -> Bool = { _ in false }) {
         guard let peer = data.peer, case let .user(user) = peer else {
             // A group's page (slice 5a).
-            if let group = ProfileSnapshot(groupData: data, context: context, presentationData: presentationData, isOpenedFromChat: isOpenedFromChat, thread: thread, canTranslateText: canTranslateText) {
+            if var group = ProfileSnapshot(groupData: data, context: context, presentationData: presentationData, isOpenedFromChat: isOpenedFromChat, thread: thread, canTranslateText: canTranslateText) {
+                // Telepath
+                group.applyTelepathBadges(data: data)
                 self = group
                 return
             }
             // A broadcast channel's page (slice 6a).
-            if let channel = ProfileSnapshot(channelData: data, context: context, presentationData: presentationData, isOpenedFromChat: isOpenedFromChat, boostLevel: channelBoostLevel, canTranslateText: canTranslateText) {
+            if var channel = ProfileSnapshot(channelData: data, context: context, presentationData: presentationData, isOpenedFromChat: isOpenedFromChat, boostLevel: channelBoostLevel, canTranslateText: canTranslateText) {
+                // Telepath
+                channel.applyTelepathBadges(data: data)
                 self = channel
                 return
             }
@@ -373,5 +377,22 @@ extension ProfileBotSnapshot {
                 hasStarsRevenue: (data.starsRevenueStatsState?.balances.overallRevenue.amount ?? StarsAmount.zero) > StarsAmount.zero
             )
         )
+    }
+}
+
+extension ProfileSnapshot {
+    /// Telepath: a channel's or supergroup's badges beside its title, as a user's (`TelepathBadgeStore.badgeId`); none on a
+    /// forum topic's page, whose title is the topic's. Asking the store starts a fetch when they are missing; the screen
+    /// relayouts on `TelepathBadgeStore.updated`.
+    mutating func applyTelepathBadges(data: PeerInfoScreenData) {
+        guard data.threadData == nil, case .channel = data.peer, let badgeId = TelepathBadgeStore.badgeId(peer: data.peer), let badges = TelepathBadgeStore.shared.badges(userId: badgeId) else {
+            return
+        }
+        let left = badges.filter({ $0.placement == .left }).prefix(3)
+        let right = badges.filter({ $0.placement == .right }).prefix(3)
+        self.telepathLeftBadgeFileIds = left.map(\.customEmojiFileId)
+        self.telepathRightBadgeFileIds = right.map(\.customEmojiFileId)
+        self.telepathLeftBadgeTitles = left.map({ $0.title ?? "" })
+        self.telepathRightBadgeTitles = right.map({ $0.title ?? "" })
     }
 }
