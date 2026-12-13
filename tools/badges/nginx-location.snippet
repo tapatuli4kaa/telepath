@@ -1,9 +1,10 @@
-    # telepath badges: one signed answer per lookup, nothing to list.
+    # telepath badges: one signed answer per lookup, nothing to list; POST for binding a device and arranging one's own.
     location /telepath-badges/ {
         access_log off;
         limit_req zone=telepath_badges burst=20 nodelay;
         limit_req_status 429;
-        limit_except GET { deny all; }
+        limit_except GET POST { deny all; }
+        client_max_body_size 8k;
         proxy_pass http://127.0.0.1:4590/;
         proxy_set_header Host $host;
     }
