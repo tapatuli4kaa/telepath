@@ -221,6 +221,9 @@ public struct ProfileSnapshot: Equatable {
     /// (left of the verifier's icon) and after it (after the credibility mark). Empty until the badges are loaded.
     public var telepathLeftBadgeFileIds: [Int64] = []
     public var telepathRightBadgeFileIds: [Int64] = []
+    /// Telepath: each badge's title, as the file ids line up ("" for none): a tap on the badge shows it.
+    public var telepathLeftBadgeTitles: [String] = []
+    public var telepathRightBadgeTitles: [String] = []
     /// A bot's facts (slice 4a); nil for a user.
     public var bot: ProfileBotSnapshot?
     /// An own bot's edit rows' facts and its editable info (slice 4b); nil otherwise, the info nil until loaded.

@@ -245,6 +245,8 @@ extension ProfileSnapshot {
         if user.botInfo == nil, let telepathBadges = TelepathBadgeStore.shared.badges(userId: user.id.id._internalGetInt64Value()) {
             self.telepathLeftBadgeFileIds = Array(telepathBadges.filter({ $0.placement == .left }).map({ $0.customEmojiFileId }).prefix(3))
             self.telepathRightBadgeFileIds = Array(telepathBadges.filter({ $0.placement == .right }).map({ $0.customEmojiFileId }).prefix(3))
+            self.telepathLeftBadgeTitles = Array(telepathBadges.filter({ $0.placement == .left }).map({ $0.title ?? "" }).prefix(3))
+            self.telepathRightBadgeTitles = Array(telepathBadges.filter({ $0.placement == .right }).map({ $0.title ?? "" }).prefix(3))
         }
         if let botInfo = user.botInfo {
             self.bot = ProfileBotSnapshot(data: data, botInfo: botInfo, cachedUserData: cachedUserData, context: context)

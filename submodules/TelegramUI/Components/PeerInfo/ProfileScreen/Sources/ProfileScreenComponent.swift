@@ -12,6 +12,8 @@ import TranslateUI
 import ContextUI
 import TextFormat
 import TelegramStringFormatting
+// Telepath: a badge's title on a tap.
+import TooltipUI
 import PeerInfoCommon
 import EncryptionKeyVisualization
 import PeerInfoData
@@ -1074,6 +1076,16 @@ final class ProfileScreenComponent: Component {
             self.headerView.onBadgeTap = { [weak self] badgeView in
                 self?.badgeTapped(badgeView)
             }
+            // Telepath: a badge's title over it, as the classic profile shows it.
+            self.headerView.onTelepathBadgeTap = { [weak self] badgeView, title in
+                guard let self, let component = self.component, let controller = self.controller else {
+                    return
+                }
+                let sourceFrame = badgeView.convert(badgeView.bounds, to: controller.view)
+                controller.present(TooltipScreen(account: component.context.account, sharedContext: component.context.sharedContext, text: .plain(text: title), style: .default, icon: .none, location: .point(sourceFrame, .top), shouldDismissOnTouch: { _, _ in
+                    return .dismiss(consume: false)
+                }), in: .current)
+            }
             self.headerView.onStatusTap = { [weak self] in
                 // A topic's subtitle pill: the group's chat (slice 5d).
                 self?.controller?.actionRouter.perform(.openTopicGroupChat)
@@ -1463,6 +1475,11 @@ final class ProfileScreenComponent: Component {
                 } else if let infoFooter = content.infoFooter, let footer = ProfileScreenComponent.botComment(infoFooter, rowsContext: botRowsContext) {
                     stackSections.append(ProfileSectionStackView.Section(id: "infoFooter", header: nil, rows: [], footer: footer))
                     stackFooters["infoFooter"] = infoFooter
+                }
+                // Telepath: under the info card, the user's first badge that has a title: its emoji and the title, drawn as a
+                // verification's footer is.
+                if case let .user(user) = component.data?.peer, user.botInfo == nil, let telepathBadge = TelepathBadgeStore.shared.badges(userId: user.id.id._internalGetInt64Value())?.first(where: { !($0.title ?? "").isEmpty }), let telepathBadgeTitle = telepathBadge.title {
+                    stackSections.append(ProfileSectionStackView.Section(id: "telepathBadge", header: nil, rows: [], footer: .verification(PeerVerification(botId: user.id, iconFileId: telepathBadge.customEmojiFileId, description: telepathBadgeTitle, descriptionEntities: []))))
                 }
                 if !telepathRows.isEmpty {
                     var rows: [ProfileInfoCardView.Row] = []

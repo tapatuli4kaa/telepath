@@ -195,6 +195,8 @@ final class ProfileHeaderView: UIView {
     private var statusColorTransition: ComponentTransition = .immediate
     /// The name's badge was tapped (a Premium star or an emoji status), with the badge's view.
     var onBadgeTap: ((UIView) -> Void)?
+    /// Telepath: a badge with a title was tapped, with the badge's view and its title.
+    var onTelepathBadgeTap: ((UIView, String) -> Void)?
     var onLevelTap: (() -> Void)?
     var onStatusBadgeTap: (() -> Void)?
     /// A forum topic's subtitle pill (slice 5d): the group's chat.
@@ -775,7 +777,7 @@ final class ProfileHeaderView: UIView {
         }
 
         // Telepath: the badges, drawn as the emoji status is. The left ones end 4 pt before the verifier's icon (or the
-        // first line), first badge leftmost; the right ones follow the credibility mark. A tap does nothing yet.
+        // first line), first badge leftmost; the right ones follow the credibility mark. A tap shows the badge's title.
         do {
             let leftFileIds = Array(snapshot.telepathLeftBadgeFileIds.prefix(self.telepathLeftMarks.count))
             let rightFileIds = Array(snapshot.telepathRightBadgeFileIds.prefix(self.telepathRightMarks.count))
@@ -793,15 +795,26 @@ final class ProfileHeaderView: UIView {
                 rightFrames.append(frame)
                 rightMinX = frame.maxX + 4.0
             }
-            let sides: [([ComponentView<Empty>], [Int64], [CGRect])] = [
-                (self.telepathLeftMarks, leftFileIds, leftFrames),
-                (self.telepathRightMarks, rightFileIds, rightFrames)
+            let sides: [([ComponentView<Empty>], [Int64], [String], [CGRect])] = [
+                (self.telepathLeftMarks, leftFileIds, snapshot.telepathLeftBadgeTitles, leftFrames),
+                (self.telepathRightMarks, rightFileIds, snapshot.telepathRightBadgeTitles, rightFrames)
             ]
-            for (marks, fileIds, frames) in sides {
+            for (marks, fileIds, titles, frames) in sides {
                 for (index, mark) in marks.enumerated() {
                     if index >= fileIds.count {
                         mark.view?.isHidden = true
                         continue
+                    }
+                    // A badge with a title shows it on a tap; one without takes none.
+                    let title = index < titles.count ? titles[index] : ""
+                    var action: (() -> Void)?
+                    if !title.isEmpty {
+                        action = { [weak self, weak mark] in
+                            guard let self, let view = mark?.view else {
+                                return
+                            }
+                            self.onTelepathBadgeTap?(view, title)
+                        }
                     }
                     let _ = mark.update(
                         transition: markTransition,
@@ -810,10 +823,12 @@ final class ProfileHeaderView: UIView {
                             animationCache: context.animationCache,
                             animationRenderer: context.animationRenderer,
                             content: .animation(content: self.markEmoji(fileIds[index]), size: CGSize(width: 80.0, height: 80.0), placeholderColor: theme.list.mediaPlaceholderColor, themeColor: colors.premiumBadge, loopMode: .forever),
+                            // The collectible gifts' particles around each badge.
+                            particleColor: UIColor.white,
                             size: markSize,
                             isVisibleForAnimations: true,
                             useSharedAnimation: true,
-                            action: nil
+                            action: action
                         )),
                         environment: {},
                         containerSize: markSize
