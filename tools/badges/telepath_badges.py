@@ -14,18 +14,16 @@ a badge appear, even by putting another server in the middle.
     telepath_badges.py add <user id> <emoji id> [--left] [--title TEXT]
     telepath_badges.py remove <user id> [emoji id]
     telepath_badges.py list
-    telepath_badges.py reset-owner <user id>     let another device arrange their badges
 
 state lives in /var/lib/telepath-badges (badges.json, readable by root and the
 service only) and the key in /etc/telepath-badges/signing.key.
 
 "my badges": a person arranges the badges they were given (which side of the
-name, the order, hidden ones, whose title the profile shows) from the app,
-with requests signed by a key the app keeps on the device (POST /v1/own). the
-first device key that arranges an account's badges owns them; another device
-is refused until `reset-owner <user id>` (trust on first use: the app only
-ever sends for the account signed in on it). owners and arrangements live in
-own.json, written by the service.
+name, the order, hidden ones, whose title the profile shows) from the app
+(POST /v1/own), from any device signed in to the account. the server does not
+check who asks: the app only ever sends for the account signed in on it, and
+an arrangement can only reorder or hide what was granted, never add a badge or
+change a title. arrangements live in own.json, written by the service.
 
 every request must carry X-Telepath-Client: "<unix time>.<hex hmac-sha256>"
 over "<time>\n<method>\n<path>" with the client key in
@@ -176,7 +174,7 @@ def arranged(items, arrangement):
 
 
 class Own:
-    """which device key owns each account's arrangement, and the arrangements (own.json)."""
+    """the arrangements (own.json)."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -190,24 +188,18 @@ class Own:
         with self.lock:
             return self.data["arrangements"].get(str(user_id))
 
-    def check(self, user_id, pub, ts, nonce):
-        """"ok" when `pub` owns `user_id`'s arrangement (taking it if nobody does yet), "other" when another device
-        does, None for a stale or repeated request."""
+    def check(self, pub, ts, nonce):
+        """whether a request is fresh and has not been seen before."""
         now = time.time()
         with self.lock:
             if abs(now - ts) > CLOCK_SKEW:
-                return None
+                return False
             for key in [k for k, t in self.nonces.items() if now - t > 2 * CLOCK_SKEW]:
                 del self.nonces[key]
             if (pub, nonce) in self.nonces:
-                return None
+                return False
             self.nonces[(pub, nonce)] = now
-            owner = self.data["owners"].get(str(user_id))
-            if owner is None:
-                self.data["owners"][str(user_id)] = pub
-                self.save()
-                return "ok"
-            return "ok" if owner == pub else "other"
+            return True
 
     def store(self, user_id, arrangement):
         with self.lock:
@@ -221,7 +213,7 @@ def load_own():
             data = json.load(f)
     except FileNotFoundError:
         data = {}
-    return {"owners": data.get("owners", {}), "arrangements": data.get("arrangements", {})}
+    return {"arrangements": data.get("arrangements", {})}
 
 
 def save_own(data):
@@ -230,7 +222,7 @@ def save_own(data):
         json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
     os.chmod(tmp, 0o660)
     try:
-        shutil.chown(tmp, group=SERVICE_GROUP)  # written by the service, or by root through reset-owner
+        shutil.chown(tmp, group=SERVICE_GROUP)  # written by the service
     except (LookupError, PermissionError):
         pass
     os.replace(tmp, OWN_PATH)
@@ -363,12 +355,8 @@ def serve():
             if not items:
                 self.reply(404)
                 return
-            verdict = own.check(user, pub, ts, nonce)
-            if verdict is None:
+            if not own.check(pub, ts, nonce):
                 self.reply(403)
-                return
-            if verdict == "other":
-                self.reply(409)
                 return
             if op == "set":
                 arrangement = clean_arrangement(payload.get("arrangement"), items)
@@ -399,8 +387,6 @@ def main():
     remove.add_argument("user_id", type=int)
     remove.add_argument("emoji_id", type=int, nargs="?")
     sub.add_parser("list")
-    reset = sub.add_parser("reset-owner")
-    reset.add_argument("user_id", type=int)
     args = parser.parse_args()
 
     if args.command == "serve":
@@ -441,12 +427,6 @@ def main():
                 del data["users"][str(args.user_id)]
         save_badges(data)
         print("ok")
-    elif args.command == "reset-owner":
-        data = load_own()
-        if data["owners"].pop(str(args.user_id), None) is None:
-            sys.exit("no device owns this user's badges")
-        save_own(data)
-        print("ok; restart the service to apply: systemctl restart telepath-badges")
     elif args.command == "list":
         for uid, entry in sorted(load_badges()["users"].items()):
             print(uid, json.dumps(entry["items"], ensure_ascii=False))
