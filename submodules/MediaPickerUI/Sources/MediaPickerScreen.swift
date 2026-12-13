@@ -1160,6 +1160,10 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                 (self?.gridHost as? MediaPickerGridNodeHost)?.isScrollEnabled = isEnabled
             }
             selectionGesture.itemAt = { [weak self] point in
+                // Telepath: no cell under the keyboard is picked while it is up.
+                if let self, self.telepathIsPointUnderKeyboard(point, in: self.gridHost.view) {
+                    return nil
+                }
                 if let self, let item = self.gridHost.item(at: point), let selectableItem = item.selectableItem {
                     return (selectableItem, self.controller?.interaction?.selectionState?.isIdentifierSelected(selectableItem.uniqueIdentifier) ?? false)
                 } else {
@@ -1323,6 +1327,30 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
             }
         }
         
+        // Telepath: whether a point of `view` lies over the keyboard while it is up (a caption being typed). the keyboard's
+        // window declines touches it does not claim for its own content, and those fall through to this window; the
+        // grid under the keys then picked the photos at the points where keys were tapped, and they went out with the
+        // message. measured in this window's coordinates: the picker's own layout is the sheet's, not the screen's.
+        fileprivate func telepathIsPointUnderKeyboard(_ point: CGPoint, in view: UIView) -> Bool {
+            guard let (layout, _) = self.validLayout, let inputHeight = layout.inputHeight, inputHeight > 0.0 else {
+                return false
+            }
+            guard let window = self.view.window, view.window === window else {
+                return false
+            }
+            let windowPoint = view.convert(point, to: window)
+            return windowPoint.y >= window.bounds.height - inputHeight
+        }
+
+        // Telepath: nothing of the picker under the keyboard takes a touch while it is up. the touch is kept here, not
+        // passed on: below the picker is the sheet's dimming, whose tap closes the attachment menu.
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            if self.isNodeLoaded, self.view.bounds.contains(point), self.telepathIsPointUnderKeyboard(point, in: self.view) {
+                return self.view
+            }
+            return super.hitTest(point, with: event)
+        }
+
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             if otherGestureRecognizer.view is UIScrollView || otherGestureRecognizer is UIPanGestureRecognizer {
                 return true
