@@ -1,7 +1,10 @@
-    # telepath badges: one signed answer per lookup, nothing to list; POST for binding a device and arranging one's own.
-    location /telepath-badges/ {
+    # telepath badges (in the telepath.lol server block): one signed answer per lookup, nothing to list; POST for
+    # arranging one's own. reached only through cloudflare; the service itself answers 404 to anything that is not
+    # signed with the app's client key.
+    location /api/ {
         access_log off;
-        limit_req zone=telepath_badges burst=20 nodelay;
+        if ($http_cf_connecting_ip = "") { return 404; }
+        limit_req zone=telepath_api burst=20 nodelay;
         limit_req_status 429;
         limit_except GET POST { deny all; }
         client_max_body_size 8k;

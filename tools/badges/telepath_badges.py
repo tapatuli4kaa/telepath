@@ -14,34 +14,37 @@ a badge appear, even by putting another server in the middle.
     telepath_badges.py add <user id> <emoji id> [--left] [--title TEXT]
     telepath_badges.py remove <user id> [emoji id]
     telepath_badges.py list
+    telepath_badges.py reset-owner <user id>     let another device arrange their badges
 
 state lives in /var/lib/telepath-badges (badges.json, readable by root and the
 service only) and the key in /etc/telepath-badges/signing.key.
 
 "my badges": a person arranges the badges they were given (which side of the
-name, the order, hidden ones, whose title the profile shows) from the app. the
-app proves who it is through the telepath bot once: it makes a device key,
-asks for a binding code (POST /v1/bind/begin), sends "/start <code>" to the
-bot from the account, and the bot, which telegram tells who wrote, binds the
-key to that account. after that every request is signed with the device key
-(POST /v1/own). the bindings and arrangements live in own.json, written by the
-service; the bot token is in /etc/telepath-badges/bot.token (no token: the
-arranging part is off, lookups work as before).
+name, the order, hidden ones, whose title the profile shows) from the app,
+with requests signed by a key the app keeps on the device (POST /v1/own). the
+first device key that arranges an account's badges owns them; another device
+is refused until `reset-owner <user id>` (trust on first use: the app only
+ever sends for the account signed in on it). owners and arrangements live in
+own.json, written by the service.
+
+every request must carry X-Telepath-Client: "<unix time>.<hex hmac-sha256>"
+over "<time>\n<method>\n<path>" with the client key in
+/etc/telepath-badges/client.key, which only the app's builds hold (a ci
+secret); without it the service answers 404 as if nothing were there. no
+client key file: the check is off.
 """
 import argparse
 import base64
 import hashlib
+import hmac
 import json
 import os
 import re
-import secrets
 import shutil
 import sys
 import tempfile
 import threading
 import time
-import urllib.parse
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from cryptography.hazmat.primitives import serialization
@@ -59,8 +62,7 @@ MAX_ITEMS = 6
 SERVICE_GROUP = "telepath-badges"
 KEY_RE = re.compile(r"^[0-9a-f]{64}$")
 OWN_PATH = os.path.join(DATA_DIR, "own.json")
-BOT_TOKEN_PATH = os.environ.get("TELEPATH_BADGES_BOT_TOKEN", "/etc/telepath-badges/bot.token")
-BIND_TTL = 600
+CLIENT_KEY_PATH = os.environ.get("TELEPATH_BADGES_CLIENT_KEY", "/etc/telepath-badges/client.key")
 CLOCK_SKEW = 300
 MAX_BODY = 8192
 
@@ -174,78 +176,86 @@ def arranged(items, arrangement):
 
 
 class Own:
-    """device bindings and arrangements (own.json), and the binding codes waiting for the bot (memory only)."""
+    """which device key owns each account's arrangement, and the arrangements (own.json)."""
 
     def __init__(self):
         self.lock = threading.Lock()
-        try:
-            with open(OWN_PATH, encoding="utf-8") as f:
-                data = json.load(f)
-        except FileNotFoundError:
-            data = {}
-        self.devices = data.get("devices", {})
-        self.arrangements = data.get("arrangements", {})
-        self.pending = {}
+        self.data = load_own()
         self.nonces = {}
 
     def save(self):
-        data = {"devices": self.devices, "arrangements": self.arrangements}
-        fd, tmp = tempfile.mkstemp(dir=DATA_DIR, prefix=".own-")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, OWN_PATH)
+        save_own(self.data)
 
     def arrangement(self, user_id):
         with self.lock:
-            return self.arrangements.get(str(user_id))
+            return self.data["arrangements"].get(str(user_id))
 
-    def begin(self, pub):
+    def check(self, user_id, pub, ts, nonce):
+        """"ok" when `pub` owns `user_id`'s arrangement (taking it if nobody does yet), "other" when another device
+        does, None for a stale or repeated request."""
         now = time.time()
         with self.lock:
-            for code in [c for c, p in self.pending.items() if now - p["created"] > BIND_TTL]:
-                del self.pending[code]
-            if len(self.pending) > 1000:
-                return None
-            code = "tp_" + secrets.token_urlsafe(24)
-            self.pending[code] = {"pub": pub, "created": now, "user": None}
-            return code
-
-    def confirm(self, code, user_id):
-        with self.lock:
-            entry = self.pending.get(code)
-            if entry is None or time.time() - entry["created"] > BIND_TTL:
-                return False
-            entry["user"] = str(user_id)
-            self.devices[entry["pub"]] = str(user_id)
-            self.save()
-            return True
-
-    def status(self, code):
-        with self.lock:
-            entry = self.pending.get(code)
-            if entry is None or time.time() - entry["created"] > BIND_TTL:
-                return None
-            return entry["user"]
-
-    def check(self, pub, ts, nonce):
-        """the account a signed request's device is bound to, once per nonce and only while its time is fresh."""
-        now = time.time()
-        with self.lock:
-            user = self.devices.get(pub)
-            if user is None or abs(now - ts) > CLOCK_SKEW:
+            if abs(now - ts) > CLOCK_SKEW:
                 return None
             for key in [k for k, t in self.nonces.items() if now - t > 2 * CLOCK_SKEW]:
                 del self.nonces[key]
             if (pub, nonce) in self.nonces:
                 return None
             self.nonces[(pub, nonce)] = now
-            return user
+            owner = self.data["owners"].get(str(user_id))
+            if owner is None:
+                self.data["owners"][str(user_id)] = pub
+                self.save()
+                return "ok"
+            return "ok" if owner == pub else "other"
 
     def store(self, user_id, arrangement):
         with self.lock:
-            self.arrangements[str(user_id)] = arrangement
+            self.data["arrangements"][str(user_id)] = arrangement
             self.save()
+
+
+def load_own():
+    try:
+        with open(OWN_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        data = {}
+    return {"owners": data.get("owners", {}), "arrangements": data.get("arrangements", {})}
+
+
+def save_own(data):
+    fd, tmp = tempfile.mkstemp(dir=DATA_DIR, prefix=".own-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+    os.chmod(tmp, 0o660)
+    try:
+        shutil.chown(tmp, group=SERVICE_GROUP)  # written by the service, or by root through reset-owner
+    except (LookupError, PermissionError):
+        pass
+    os.replace(tmp, OWN_PATH)
+
+
+def load_client_key():
+    try:
+        with open(CLIENT_KEY_PATH, encoding="utf-8") as f:
+            return bytes.fromhex(f.read().strip())
+    except FileNotFoundError:
+        return None
+
+
+def client_allowed(client_key, header, method, path):
+    """whether a request comes from the app: a fresh time and its hmac with the client key."""
+    if client_key is None:
+        return True
+    try:
+        ts, mac = (header or "").split(".", 1)
+        if abs(time.time() - int(ts)) > CLOCK_SKEW:
+            return False
+    except ValueError:
+        return False
+    expected = hmac.new(client_key, ("%s\n%s\n%s" % (ts, method, path)).encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, mac.lower())
 
 
 def clean_arrangement(raw, items):
@@ -272,70 +282,11 @@ def clean_arrangement(raw, items):
     return result
 
 
-class Bot:
-    """the telepath bot: takes "/start <code>" from a person and binds the code's device key to them."""
-
-    def __init__(self, token, own):
-        self.token = token
-        self.own = own
-        self.username = None
-
-    def call(self, method, params, timeout=10):
-        data = urllib.parse.urlencode(params).encode()
-        url = "https://api.telegram.org/bot%s/%s" % (self.token, method)
-        with urllib.request.urlopen(url, data=data, timeout=timeout) as response:
-            answer = json.load(response)
-        if not answer.get("ok"):
-            raise RuntimeError(answer.get("description", "telegram error"))
-        return answer["result"]
-
-    def run(self):
-        offset = 0
-        while True:
-            try:
-                if self.username is None:
-                    self.username = self.call("getMe", {})["username"]
-                updates = self.call("getUpdates", {"offset": offset, "timeout": 50, "allowed_updates": '["message"]'}, timeout=60)
-                for update in updates:
-                    offset = max(offset, update["update_id"] + 1)
-                    self.handle(update.get("message") or {})
-            except Exception as error:
-                print("bot:", type(error).__name__, file=sys.stderr, flush=True)
-                time.sleep(5)
-
-    def handle(self, message):
-        chat = message.get("chat") or {}
-        sender = message.get("from") or {}
-        text = message.get("text") or ""
-        if chat.get("type") != "private" or sender.get("is_bot") or not sender.get("id"):
-            return
-        parts = text.split()
-        if parts and parts[0] == "/start" and len(parts) > 1 and parts[1].startswith("tp_"):
-            if self.own.confirm(parts[1], sender["id"]):
-                reply = "устройство подключено. вернитесь в telepath: настройки ▸ оформление ▸ мои значки.\n\nthis device is connected; go back to telepath."
-            else:
-                reply = "код устарел. нажмите «подключить» в telepath ещё раз.\n\nthis code has expired; tap connect in telepath again."
-        else:
-            reply = "это бот telepath: через него приложение подтверждает, что настройки значков меняете именно вы.\n\nthis is telepath's bot: the app uses it to confirm that it is you who arranges your badges."
-        try:
-            self.call("sendMessage", {"chat_id": chat["id"], "text": reply})
-        except Exception:
-            pass
-
-
 def serve():
     key = load_key()
     index = Index()
     own = Own()
-    bot = None
-    try:
-        with open(BOT_TOKEN_PATH, encoding="utf-8") as f:
-            token = f.read().strip()
-        if token:
-            bot = Bot(token, own)
-            threading.Thread(target=bot.run, daemon=True).start()
-    except FileNotFoundError:
-        pass
+    client_key = load_client_key()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "telepath"
@@ -349,11 +300,20 @@ def serve():
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "public, max-age=3600" if code == 200 else "no-store")
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(data)
 
+        def allowed(self, method):
+            path = "/" + self.path.split("?", 1)[0].strip("/")
+            if client_allowed(client_key, self.headers.get("X-Telepath-Client"), method, path):
+                return True
+            self.reply(404)
+            return False
+
         def do_GET(self):
+            if not self.allowed("GET"):
+                return
             parts = self.path.split("?", 1)[0].strip("/").split("/")
             if len(parts) == 3 and parts[0] == "v1" and parts[1] == "badge" and KEY_RE.match(parts[2]):
                 self.reply(200, signed_answer(key, parts[2], index.get(parts[2], own)))
@@ -361,6 +321,8 @@ def serve():
                 self.reply(404)
 
         def do_POST(self):
+            if not self.allowed("POST"):
+                return
             path = self.path.split("?", 1)[0].strip("/")
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -372,30 +334,7 @@ def serve():
             except ValueError:
                 self.reply(400)
                 return
-            if path == "v1/bind/begin":
-                if bot is None or bot.username is None:
-                    self.reply(503)
-                    return
-                pub = body.get("pub")
-                try:
-                    if not isinstance(pub, str) or len(base64.b64decode(pub, validate=True)) != 32:
-                        raise ValueError()
-                except ValueError:
-                    self.reply(400)
-                    return
-                code = own.begin(pub)
-                if code is None:
-                    self.reply(503)
-                else:
-                    self.reply(200, {"code": code, "bot": bot.username})
-            elif path == "v1/bind/status":
-                code = body.get("code")
-                user = own.status(code) if isinstance(code, str) else None
-                if user is None and (not isinstance(code, str) or code not in own.pending):
-                    self.reply(404)
-                else:
-                    self.reply(200, {"state": "bound" if user else "pending", "userId": int(user) if user else None})
-            elif path == "v1/own":
+            if path == "v1/own":
                 self.own_request(body)
             else:
                 self.reply(404)
@@ -406,6 +345,7 @@ def serve():
                 signature = base64.b64decode(body["sig"], validate=True)
                 payload = json.loads(payload_data)
                 pub = payload["pub"]
+                user = str(int(payload["userId"]))
                 Ed25519PublicKey.from_public_bytes(base64.b64decode(pub, validate=True)).verify(signature, payload_data)
                 ts = float(payload["ts"])
                 nonce = str(payload["nonce"])[:64]
@@ -416,11 +356,17 @@ def serve():
             if payload.get("v") != 1:
                 self.reply(400)
                 return
-            user = own.check(pub, ts, nonce)
-            if user is None:
+            items = index.granted(user)
+            if not items:
+                self.reply(404)
+                return
+            verdict = own.check(user, pub, ts, nonce)
+            if verdict is None:
                 self.reply(403)
                 return
-            items = index.granted(user)
+            if verdict == "other":
+                self.reply(409)
+                return
             if op == "set":
                 arrangement = clean_arrangement(payload.get("arrangement"), items)
                 if arrangement is None:
@@ -450,6 +396,8 @@ def main():
     remove.add_argument("user_id", type=int)
     remove.add_argument("emoji_id", type=int, nargs="?")
     sub.add_parser("list")
+    reset = sub.add_parser("reset-owner")
+    reset.add_argument("user_id", type=int)
     args = parser.parse_args()
 
     if args.command == "serve":
@@ -490,6 +438,12 @@ def main():
                 del data["users"][str(args.user_id)]
         save_badges(data)
         print("ok")
+    elif args.command == "reset-owner":
+        data = load_own()
+        if data["owners"].pop(str(args.user_id), None) is None:
+            sys.exit("no device owns this user's badges")
+        save_own(data)
+        print("ok; restart the service to apply: systemctl restart telepath-badges")
     elif args.command == "list":
         for uid, entry in sorted(load_badges()["users"].items()):
             print(uid, json.dumps(entry["items"], ensure_ascii=False))
