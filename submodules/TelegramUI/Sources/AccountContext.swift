@@ -392,6 +392,8 @@ public final class AccountContextImpl: AccountContext {
         self.cachedGroupCallContexts = AccountGroupCallContextCacheImpl()
         
         let cacheStorageBox = self.account.postbox.mediaBox.cacheStorageBox
+        // Telepath: clear the cache written at half the frame rate (LottieAnimationCache).
+        telepathClearAnimationCacheIfNeeded(path: self.engine.resources.mediaBasePath + "/animation-cache")
         self.animationCache = DCTAnimationCacheImpl(basePath: self.engine.resources.mediaBasePath + "/animation-cache", allocateTempFile: {
             return EngineTempBox.shared.tempFile(fileName: "file").path
         }, updateStorageStats: { path, size in

@@ -938,15 +938,37 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
         }
     }
 
+    // Telepath: follows low power mode while running, not only at launch: half the rate while it is on.
+    private var powerStateObserver: NSObjectProtocol?
+
     public init() {
         if !ProcessInfo.processInfo.isLowPowerModeEnabled && ProcessInfo.processInfo.processorCount > 2 {
             self.frameSkip = 1
         } else {
             self.frameSkip = 2
         }
+        self.powerStateObserver = NotificationCenter.default.addObserver(forName: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main, using: { [weak self] _ in
+            self?.updateFrameSkipForPowerState()
+        })
+    }
+
+    private func updateFrameSkipForPowerState() {
+        let frameSkip = (!ProcessInfo.processInfo.isLowPowerModeEnabled && ProcessInfo.processInfo.processorCount > 2) ? 1 : 2
+        if self.frameSkip == frameSkip {
+            return
+        }
+        self.frameSkip = frameSkip
+        if self.isPlaying {
+            // the timer's interval is fixed when it starts: start it again at the new rate.
+            self.isPlaying = false
+            self.isPlaying = true
+        }
     }
 
     deinit {
+        if let powerStateObserver = self.powerStateObserver {
+            NotificationCenter.default.removeObserver(powerStateObserver)
+        }
         // The timer's target holds the renderer weakly, so a timer left running would fire with nothing to do forever
         // (#241). Invalidated on the main run loop it was added to; a renderer can be released elsewhere.
         if let displayTimer = self.displayTimer {

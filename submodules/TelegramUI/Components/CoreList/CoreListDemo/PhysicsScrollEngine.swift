@@ -1929,6 +1929,8 @@ public final class PhysicsScrollEngine: NSObject, ScrollEngine {
     @available(iOS 15.0, *)
     private func maxRefreshRange() -> CAFrameRateRange? {
         guard Self.pinsMaximumRefreshRate else { return nil }
+        // Telepath: low power mode caps the rate on purpose; a pinned range there only fights the system.
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return nil }
         let maxFps = Float(UIScreen.main.maximumFramesPerSecond)
         guard maxFps > 61 else { return nil }   // no-op on ≤60Hz (incl. Simulator)
         return CAFrameRateRange(minimum: maxFps, maximum: maxFps, preferred: maxFps)

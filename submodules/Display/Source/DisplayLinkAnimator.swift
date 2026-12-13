@@ -59,6 +59,7 @@ public final class SharedDisplayLinkDriver {
     public final class LinkImpl: Link {
         private let driver: SharedDisplayLinkDriver
         public let framesPerSecond: FramesPerSecond
+        let requiresMaximumFrameRate: Bool
         let update: (CGFloat) -> Void
         var isValid: Bool = true
         public var isPaused: Bool = false {
@@ -69,9 +70,10 @@ public final class SharedDisplayLinkDriver {
             }
         }
         
-        init(driver: SharedDisplayLinkDriver, framesPerSecond: FramesPerSecond, update: @escaping (CGFloat) -> Void) {
+        init(driver: SharedDisplayLinkDriver, framesPerSecond: FramesPerSecond, requiresMaximumFrameRate: Bool, update: @escaping (CGFloat) -> Void) {
             self.driver = driver
             self.framesPerSecond = framesPerSecond
+            self.requiresMaximumFrameRate = requiresMaximumFrameRate
             self.update = update
         }
         
@@ -106,6 +108,10 @@ public final class SharedDisplayLinkDriver {
             }
             self.isInForeground = true
             self.update()
+        })
+        // Telepath: a pinned range is dropped (or restored) as soon as Low Power Mode changes.
+        let _ = NotificationCenter.default.addObserver(forName: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main, using: { [weak self] _ in
+            self?.requestUpdate()
         })
         let _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil, using: { [weak self] _ in
             guard let self else {
@@ -146,6 +152,7 @@ public final class SharedDisplayLinkDriver {
     
     private func update() {
         var hasActiveItems = false
+        var requiresMaximumFrameRate = false
         var maxFramesPerSecond: FramesPerSecond = .fps(30)
         for request in self.requests {
             if let link = request.link, link.isValid && !link.isPaused {
@@ -153,6 +160,7 @@ public final class SharedDisplayLinkDriver {
                     maxFramesPerSecond = link.framesPerSecond
                 }
                 hasActiveItems = true
+                requiresMaximumFrameRate = requiresMaximumFrameRate || link.requiresMaximumFrameRate
             }
         }
         
@@ -167,8 +175,8 @@ public final class SharedDisplayLinkDriver {
             }
             if #available(iOS 15.0, *) {
                 let maxFps = Float(UIScreen.main.maximumFramesPerSecond)
+                var frameRateRange: CAFrameRateRange = .default
                 if maxFps > 61.0 {
-                    var frameRateRange: CAFrameRateRange
                     switch maxFramesPerSecond {
                     case let .fps(fps):
                         if fps > 60 {
@@ -183,11 +191,16 @@ public final class SharedDisplayLinkDriver {
                     if isIpad {
                         frameRateRange = CAFrameRateRange(minimum: 30.0, maximum: 120.0, preferred: 120.0)
                     }
-                    
-                    if displayLink.preferredFrameRateRange != frameRateRange {
-                        displayLink.preferredFrameRateRange = frameRateRange
-                        print("SharedDisplayLinkDriver: switch to \(frameRateRange)")
+
+                    // A scrolling list needs the high-rate hint while the finger is moving
+                    // as well as during deceleration. Other clients retain adaptive timing.
+                    // Telepath: never in Low Power Mode, which the system means to cap the rate.
+                    if requiresMaximumFrameRate && !ProcessInfo.processInfo.isLowPowerModeEnabled {
+                        frameRateRange = CAFrameRateRange(minimum: maxFps, maximum: maxFps, preferred: maxFps)
                     }
+                }
+                if displayLink.preferredFrameRateRange != frameRateRange {
+                    displayLink.preferredFrameRateRange = frameRateRange
                 }
             }
             displayLink.isPaused = false
@@ -257,8 +270,9 @@ public final class SharedDisplayLinkDriver {
         }
     }
     
-    public func add(framesPerSecond: FramesPerSecond = .fps(60), _ update: @escaping (CGFloat) -> Void) -> Link {
-        let link = LinkImpl(driver: self, framesPerSecond: framesPerSecond, update: update)
+    /// Requests maximum display cadence only while this link is active; system power limits still apply.
+    public func add(framesPerSecond: FramesPerSecond = .fps(60), requiresMaximumFrameRate: Bool = false, _ update: @escaping (CGFloat) -> Void) -> Link {
+        let link = LinkImpl(driver: self, framesPerSecond: framesPerSecond, requiresMaximumFrameRate: requiresMaximumFrameRate, update: update)
         self.requests.append(RequestContext(link: link, framesPerSecond: framesPerSecond))
         
         self.update()
@@ -298,7 +312,9 @@ public final class DisplayLinkAnimator {
         
         self.startTime = CACurrentMediaTime()
         
-        self.displayLink = SharedDisplayLinkDriver.shared.add { [weak self] _ in
+        // Telepath: every frame, not every other one on a ProMotion screen. These animators are
+        // bounded (a context menu's press shrink, transitions) and release the link when they finish.
+        self.displayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max) { [weak self] _ in
             self?.tick()
         }
         self.displayLink?.isPaused = false
@@ -326,6 +342,8 @@ public final class DisplayLinkAnimator {
         if abs(t - 1.0) < Double.ulpOfOne {
             self.completed = true
             self.displayLink?.isPaused = true
+            self.displayLink?.invalidate()
+            self.displayLink = nil
             self.completion()
         }
     }

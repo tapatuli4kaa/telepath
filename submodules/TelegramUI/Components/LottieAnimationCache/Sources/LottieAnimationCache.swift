@@ -14,7 +14,18 @@ public func cacheLottieAnimation(data: Data, width: Int, height: Int, keyframeOn
             return
         }
         
-        let frameSkip: Int = 2
+        // Telepath: every frame instead of every other one. caching every second frame played a 60 fps animation at 30
+        // and a 30 fps one at 15, so a gift or a big emoji turned choppy once the cached copy replaced the live one.
+        // small 60 fps emoji, where the difference cannot be seen and there are many at once, keep every other frame;
+        // so does a device with two cores. the cache is cleared once for this (telepathClearAnimationCacheIfNeeded).
+        let frameSkip: Int
+        if animation.frameRate < 60 {
+            frameSkip = 1
+        } else if ProcessInfo.processInfo.processorCount > 2 && max(width, height) > 150 {
+            frameSkip = 1
+        } else {
+            frameSkip = 2
+        }
         /*if animation.frameRate >= 60 {
             if ProcessInfo.processInfo.processorCount > 2 {
                 frameSkip = 1

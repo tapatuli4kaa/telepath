@@ -507,7 +507,8 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
         didSet {
             if self.isAuxiliaryDisplayLinkEnabled {
                 if self.auxiliaryDisplayLinkHandle == nil {
-                    self.auxiliaryDisplayLinkHandle = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] _ in
+                    // Telepath: the list's drag holds the screen's full rate (never in low power mode: the driver checks).
+                    self.auxiliaryDisplayLinkHandle = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, requiresMaximumFrameRate: true, { [weak self] _ in
                         guard let self else {
                             return
                         }
@@ -655,9 +656,8 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
         self.displayLink = CADisplayLink(target: DisplayLinkProxy(target: self), selector: #selector(DisplayLinkProxy.displayLinkEvent))
         self.displayLink.add(to: RunLoop.main, forMode: RunLoop.Mode.common)
         
-        if #available(iOS 15.0, iOSApplicationExtension 15.0, *) {
-            self.displayLink?.preferredFrameRateRange = CAFrameRateRange(minimum: 60.0, maximum: 120.0, preferred: 120.0)
-        }
+        // Telepath: the full rate on promotion, the adaptive range in low power mode.
+        self.updateAnimationFrameRateRange()
         
         self.displayLink.isPaused = true
     }
@@ -691,9 +691,19 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
         self.updateAnimations()
     }
     
+    // Telepath: the list's own animations (insertions, removals, height changes) run at the screen's full rate on
+    // promotion; the 60–120 range let them drop to 60 hz. read again each time they start, so low power mode switched
+    // on in the meantime gets the adaptive range.
+    private func updateAnimationFrameRateRange() {
+        if #available(iOS 15.0, iOSApplicationExtension 15.0, *) {
+            self.displayLink?.preferredFrameRateRange = ProMotionRefreshRateLease.pinnedFrameRateRange() ?? CAFrameRateRange(minimum: 60.0, maximum: 120.0, preferred: 120.0)
+        }
+    }
+    
     private func setNeedsAnimations() {
         if !self.needsAnimations {
             self.needsAnimations = true
+            self.updateAnimationFrameRateRange()
             self.displayLink.isPaused = false
         }
     }
