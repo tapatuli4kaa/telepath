@@ -1005,7 +1005,7 @@ func infoItems(
     // Telepath: the date this account joined the channel or group shown (not on a topic, which would repeat the
     // group's); a long press offers to copy it. The row appears once the date is known.
     if TelepathSettings.showJoinDates, data.threadData == nil, let joinedTimestamp = telepathOwnJoinedTimestamp(data: data, accountPeerId: context.account.peerId) {
-        let dateText = telepathJoinDateString(timestamp: joinedTimestamp, strings: presentationData.strings)
+        let dateText = telepathJoinDateString(timestamp: joinedTimestamp, dateTimeFormat: presentationData.dateTimeFormat)
         items[.telepathJoined]!.append(PeerInfoScreenLabeledValueItem(id: 990002, label: TelepathStrings(presentationData.strings).joinedDateLabel, text: dateText, textColor: .primary, action: nil, longTapAction: { sourceNode in
             interaction.openPeerInfoContextMenu(.copyText(dateText), sourceNode, nil)
         }, requestLayout: { animated in
@@ -1015,7 +1015,7 @@ func infoItems(
     
     // Telepath: the date this user joined the group or channel the profile was opened from, named in the label.
     if TelepathSettings.showJoinDates, let telepathMemberJoined {
-        let dateText = telepathJoinDateString(timestamp: telepathMemberJoined.timestamp, strings: presentationData.strings)
+        let dateText = telepathJoinDateString(timestamp: telepathMemberJoined.timestamp, dateTimeFormat: presentationData.dateTimeFormat)
         items[.telepathJoined]!.append(PeerInfoScreenLabeledValueItem(id: 990003, label: TelepathStrings(presentationData.strings).memberJoinedLabel(telepathMemberJoined.title), text: dateText, textColor: .primary, action: nil, longTapAction: { sourceNode in
             interaction.openPeerInfoContextMenu(.copyText(dateText), sourceNode, nil)
         }, requestLayout: { animated in

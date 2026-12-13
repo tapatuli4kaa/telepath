@@ -4,6 +4,7 @@ import TelegramCore
 import Display
 import AccountContext
 import TelegramPresentationData
+import TelegramStringFormatting
 
 // Telepath: when somebody joined a channel or group, for the join-date profile rows (ported from Patchgram's
 // PatchgramChannelJoinDateStore). It lives here, in PeerInfoData, so that both the classic profile (PeerInfoScreen)
@@ -158,12 +159,10 @@ public func telepathOwnJoinedTimestamp(data: PeerInfoScreenData, accountPeerId: 
     }
 }
 
-// Telepath: a join date as Patchgram shows it in the profile ("05 March 2021 14:22:07"), in the app's language.
-public func telepathJoinDateString(timestamp: Int32, strings: PresentationStrings) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: strings.baseLanguageCode)
-    formatter.dateFormat = "dd MMMM yyyy HH:mm:ss"
-    return formatter.string(from: Date(timeIntervalSince1970: Double(timestamp)))
+// Telepath: a join date in the profile, all in numbers and with seconds, on the device's 12- or 24-hour clock
+// ("05.03.2021 14:22:07", "05.03.2021 2:22:07 PM").
+public func telepathJoinDateString(timestamp: Int32, dateTimeFormat: PresentationDateTimeFormat) -> String {
+    return telepathJoinDateFullString(dateTimeFormat: dateTimeFormat, timestamp: timestamp)
 }
 
 // Telepath: the group or channel a user's profile was opened from, for the "Joined «chat»" row: the nearest group or

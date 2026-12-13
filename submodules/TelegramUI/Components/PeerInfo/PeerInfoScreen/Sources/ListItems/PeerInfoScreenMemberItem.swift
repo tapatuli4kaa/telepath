@@ -211,7 +211,7 @@ private final class PeerInfoScreenMemberItemNode: PeerInfoScreenItemNode {
             if TelepathSettings.showJoinDates, case let .channelMember(participant, _) = item.member, case let .member(_, invitedAt, _, _, _, _) = participant.participant, invitedAt > 0 {
                 // Telepath: "today at 14:22" as Patchgram shows it; a channel's list says "subscribed", a group's says "joined".
                 let telepathStrings = TelepathStrings(presentationData.strings)
-                let dateString = humanReadableStringForTimestamp(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: invitedAt, alwaysShowTime: true).string
+                let dateString = telepathJoinDateShortString(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: invitedAt)
                 var isBroadcast = false
                 if case let .channel(channel) = item.enclosingPeer, case .broadcast = channel.info {
                     isBroadcast = true

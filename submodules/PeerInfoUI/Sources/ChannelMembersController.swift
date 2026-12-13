@@ -304,13 +304,8 @@ private enum ChannelMembersEntry: ItemListNodeEntry {
                 let text: ItemListPeerItemText
                 if case let .user(user) = participant.peer, let _ = user.botInfo {
                     text = .text(strings.Bot_GenericBotStatus, .secondary)
-                } else if TelepathSettings.showJoinDates, case let .member(_, invitedAt, _, _, _, _) = participant.participant, invitedAt > 0 {
-                    // Telepath: when the subscriber joined, instead of the presence line ("today at 14:22"), as Patchgram
-                    // shows it; a channel's list says "subscribed", a group's says "joined".
-                    let telepathStrings = TelepathStrings(strings)
-                    let dateString = humanReadableStringForTimestamp(strings: strings, dateTimeFormat: dateTimeFormat, timestamp: invitedAt, alwaysShowTime: true).string
-                    text = .text(isGroup ? telepathStrings.joined(dateString) : telepathStrings.subscribed(dateString), .secondary)
                 } else {
+                    // Telepath: no join date here; the member's admin screen shows it under the username.
                     text = .presence
                 }
             

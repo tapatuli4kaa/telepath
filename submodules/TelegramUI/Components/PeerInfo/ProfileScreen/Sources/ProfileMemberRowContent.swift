@@ -179,7 +179,7 @@ final class ProfileMemberRowContent: ProfileInfoRowCustomContent {
             // Telepath: when the member joined, instead of the presence line, as the classic list (`PeerInfoScreenMemberItem`)
             // shows it; a channel's list says "subscribed", a group's says "joined".
             let telepathStrings = TelepathStrings(presentationData.strings)
-            let dateString = humanReadableStringForTimestamp(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: invitedAt, alwaysShowTime: true).string
+            let dateString = telepathJoinDateShortString(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: invitedAt)
             var isBroadcast = false
             if case let .channel(channel) = state.enclosingPeer, case .broadcast = channel.info {
                 isBroadcast = true

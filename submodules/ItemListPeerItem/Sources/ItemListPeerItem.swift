@@ -794,6 +794,9 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     
     private var peerPresenceManager: PeerPresenceStatusManager?
     private var layoutParams: (ItemListPeerItem, ListViewItemLayoutParams, ItemListNeighbors, Bool)?
+    // Telepath: the peer's badges after the name, and a relayout once they arrive.
+    private var telepathBadgesView: TelepathBadgesView?
+    private var telepathBadgesDisposable: Disposable?
     
     private var editableControlNode: ItemListEditableControlNode?
     private var reorderControlNode: ItemListEditableReorderControlNode?
@@ -919,6 +922,16 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                 apply(false, true)
             }
         })
+
+        // Telepath: lay the row out again when the shown user's badges arrive or change.
+        self.telepathBadgesDisposable = (TelepathBadgeStore.shared.updated
+        |> deliverOnMainQueue).startStrict(next: { [weak self] userId in
+            guard let self, let layoutParams = self.layoutParams, TelepathBadgesView.userId(peer: layoutParams.0.peer) == userId else {
+                return
+            }
+            let (_, apply) = self.asyncLayout()(layoutParams.0, layoutParams.1, layoutParams.2, layoutParams.3)
+            apply(false, true)
+        })
         
         self.containerNode.activated = { [weak self] gesture, _ in
             guard let strongSelf = self, let item = strongSelf.layoutParams?.0, let contextAction = item.contextAction else {
@@ -929,6 +942,10 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
         }
     }
     
+    deinit {
+        self.telepathBadgesDisposable?.dispose()
+    }
+
     override public func didLoad() {
         super.didLoad()
         
@@ -1005,7 +1022,19 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                 }
             }
             
+            // Telepath: the peer's badges, after the emoji status (rows made with an account context: nearly all).
+            var telepathBadgeFileIds: [Int64] = []
+            var telepathBadgesContext: AccountContext?
+            if case .threatSelfAsSaved = item.aliasHandling, item.peer.id == item.context.accountPeerId {
+            } else if case let .account(accountContext) = item.context {
+                telepathBadgesContext = accountContext
+                telepathBadgeFileIds = TelepathBadgesView.fileIds(peer: item.peer)
+            }
+
             var titleIconsWidth: CGFloat = 0.0
+            if !telepathBadgeFileIds.isEmpty {
+                titleIconsWidth += 8.0 + TelepathBadgesView.width(count: telepathBadgeFileIds.count, iconSide: 20.0, spacing: 2.0) // the status is drawn 4 wider than it reserves
+            }
             if let verifiedIcon = verifiedIcon {
                 titleIconsWidth += 4.0
                 switch verifiedIcon {
@@ -1679,9 +1708,27 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                         
                         nextIconX += 4.0
                         creditibilityIconTransition.updateFrame(view: credibilityIconView, frame: CGRect(origin: CGPoint(x: nextIconX, y: floorToScreenPixels(titleFrame.midY - iconSize.height / 2.0)), size: iconSize))
+                        nextIconX += iconSize.width // Telepath: the badges go after the status
                     } else if let credibilityIconView = strongSelf.credibilityIconView {
                         strongSelf.credibilityIconView = nil
                         credibilityIconView.removeFromSuperview()
+                    }
+
+                    // Telepath: the badges after the name and its status.
+                    if !telepathBadgeFileIds.isEmpty, let telepathBadgesContext {
+                        let telepathBadgesView: TelepathBadgesView
+                        if let current = strongSelf.telepathBadgesView {
+                            telepathBadgesView = current
+                        } else {
+                            telepathBadgesView = TelepathBadgesView()
+                            strongSelf.containerNode.view.addSubview(telepathBadgesView)
+                            strongSelf.telepathBadgesView = telepathBadgesView
+                        }
+                        let badgesSize = telepathBadgesView.update(context: telepathBadgesContext, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadgeFileIds, iconSide: 20.0, spacing: 2.0, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, particleColor: item.presentationData.theme.list.itemAccentColor, isVisibleForAnimations: strongSelf.visibilityStatus)
+                        transition.updateFrame(view: telepathBadgesView, frame: CGRect(origin: CGPoint(x: nextIconX + 4.0, y: floorToScreenPixels(titleFrame.midY - badgesSize.height / 2.0)), size: badgesSize))
+                    } else if let telepathBadgesView = strongSelf.telepathBadgesView {
+                        strongSelf.telepathBadgesView = nil
+                        telepathBadgesView.removeFromSuperview()
                     }
                     
                     if let currentSwitchNode = currentSwitchNode {

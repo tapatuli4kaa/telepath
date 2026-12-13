@@ -1399,10 +1399,10 @@ final class ProfileScreenComponent: Component {
                 // topic, which would repeat the group's), and the user's in the chat the profile was opened from.
                 if TelepathSettings.showJoinDates {
                     if let data = component.data, data.threadData == nil, let joinedTimestamp = telepathOwnJoinedTimestamp(data: data, accountPeerId: component.context.account.peerId) {
-                        telepathRows.append(.telepathJoined(telepathJoinDateString(timestamp: joinedTimestamp, strings: environment.strings)))
+                        telepathRows.append(.telepathJoined(telepathJoinDateString(timestamp: joinedTimestamp, dateTimeFormat: component.presentationData.dateTimeFormat)))
                     }
                     if let memberJoined = self.controller?.telepathMemberJoined {
-                        telepathRows.append(.telepathMemberJoined(title: memberJoined.title, date: telepathJoinDateString(timestamp: memberJoined.timestamp, strings: environment.strings)))
+                        telepathRows.append(.telepathMemberJoined(title: memberJoined.title, date: telepathJoinDateString(timestamp: memberJoined.timestamp, dateTimeFormat: component.presentationData.dateTimeFormat)))
                     }
                 }
                 let infoRows = ProfileScreenComponent.infoRows(shownInfoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)

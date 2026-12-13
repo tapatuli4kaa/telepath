@@ -124,7 +124,7 @@ public struct TelepathStrings {
 
     // Telepath: the profile row with the date a member joined the group or channel the profile was opened from.
     public func memberJoinedLabel(_ chatTitle: String) -> String {
-        return self.text("Joined «\(chatTitle)»", "Вступление в «\(chatTitle)»")
+        return self.text("Joined «\(chatTitle)»", "Вступил(а) в «\(chatTitle)»")
     }
 
     public func forwardedWrittenToday(_ time: String) -> String {

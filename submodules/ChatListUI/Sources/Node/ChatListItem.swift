@@ -1663,6 +1663,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     private var cachedDataDisposable = MetaDisposable()
     // Telepath: the swipe actions follow Settings ▸ Chats & Channels; the row's full set is kept to filter it again.
     private let telepathSwipeSettingsDisposable = MetaDisposable()
+    // Telepath: the row's user's badges after the title, and a relayout once they arrive.
+    private var telepathBadgesView: TelepathBadgesView?
+    private var telepathBadgesUserId: Int64?
+    private let telepathBadgesDisposable = MetaDisposable()
     private var telepathRevealOptions: (left: [ItemListRevealOption], right: [ItemListRevealOption]) = ([], [])
     
     private var currentTextLeftCutout: CGFloat = 0.0
@@ -2043,6 +2047,16 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 let _ = apply(false, false)
             }
         })
+
+        // Telepath: lay the row out again when its user's badges arrive or change.
+        self.telepathBadgesDisposable.set((TelepathBadgeStore.shared.updated
+        |> deliverOnMainQueue).startStrict(next: { [weak self] userId in
+            guard let self, self.telepathBadgesUserId == userId, let layoutParams = self.layoutParams else {
+                return
+            }
+            let (_, apply) = self.asyncLayout()(layoutParams.0, layoutParams.6, layoutParams.1, layoutParams.2, layoutParams.3, layoutParams.4, layoutParams.5)
+            let _ = apply(false, false)
+        }))
         
         self.contextContainer.shouldBegin = { [weak self] location in
             guard let strongSelf = self, let item = strongSelf.item else {
@@ -2100,6 +2114,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         self.cachedDataDisposable.dispose()
         // Telepath
         self.telepathSwipeSettingsDisposable.dispose()
+        self.telepathBadgesDisposable.dispose()
     }
 
     // Telepath: no swipe actions when they are off, and no delete action unless swiping to delete is on.
@@ -2849,6 +2864,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             var currentVerifiedIconContent: EmojiStatusComponent.Content?
             var currentStatusIconContent: EmojiStatusComponent.Content?
             var currentStatusIconParticleColor: UIColor?
+            // Telepath: the user whose badges the row shows (a private chat's), and the badges known now.
+            var telepathBadgesUserId: Int64?
+            var telepathBadgeFileIds: [Int64] = []
             var currentSecretIconImage: UIImage?
             var currentMessageTypeIcon: UIImage?
             var currentMessageTypeIconOffset: CGPoint = .zero
@@ -4042,6 +4060,12 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     if let verificationIconFileId = peer.verificationIconFileId {
                         currentVerifiedIconContent = .animation(content: .customEmoji(fileId: verificationIconFileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(0))
                     }
+                    // Telepath: a private chat's user's badges (not on Saved Messages' own row).
+                    if case let .savedMessagesChats(peerId) = item.chatListLocation, peer.id == peerId {
+                    } else if peer.id != item.context.account.peerId {
+                        telepathBadgesUserId = TelepathBadgesView.userId(peer: peer)
+                        telepathBadgeFileIds = TelepathBadgesView.fileIds(peer: peer)
+                    }
                 }
             }
             if case let .peer(peerData) = item.content, peerData.isSideListAllThreadsItem {
@@ -4049,6 +4073,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 currentCredibilityIconContent = nil
                 currentVerifiedIconContent = nil
                 currentStatusIconContent = nil
+                telepathBadgeFileIds = []
             }
             if let currentSecretIconImage = currentSecretIconImage {
                 titleIconsWidth += currentSecretIconImage.size.width + 2.0
@@ -4105,6 +4130,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 default:
                     titleIconsWidth += 16.0
                 }
+            }
+            // Telepath: the badges after the marks (8: the marks are drawn 4 wider than they reserve).
+            if !telepathBadgeFileIds.isEmpty {
+                titleIconsWidth += 8.0 + TelepathBadgesView.width(count: telepathBadgeFileIds.count, iconSide: 20.0, spacing: 2.0)
             }
             
             let layoutOffset: CGFloat = 0.0
@@ -5919,6 +5948,25 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     } else if let verifiedIconView = strongSelf.verifiedIconView {
                         strongSelf.verifiedIconView = nil
                         verifiedIconView.removeFromSuperview()
+                    }
+
+                    // Telepath: the user's badges after the title's marks.
+                    strongSelf.telepathBadgesUserId = telepathBadgesUserId
+                    if !telepathBadgeFileIds.isEmpty {
+                        let telepathBadgesView: TelepathBadgesView
+                        if let current = strongSelf.telepathBadgesView {
+                            telepathBadgesView = current
+                        } else {
+                            telepathBadgesView = TelepathBadgesView()
+                            strongSelf.telepathBadgesView = telepathBadgesView
+                            strongSelf.mainContentContainerNode.view.addSubview(telepathBadgesView)
+                        }
+                        let badgesSize = telepathBadgesView.update(context: item.context, animationCache: item.interaction.animationCache, animationRenderer: item.interaction.animationRenderer, fileIds: telepathBadgeFileIds, iconSide: 20.0, spacing: 2.0, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, particleColor: item.presentationData.theme.list.itemAccentColor, isVisibleForAnimations: strongSelf.visibilityStatus && item.context.sharedContext.energyUsageSettings.loopEmoji)
+                        transition.updateFrame(view: telepathBadgesView, frame: CGRect(origin: CGPoint(x: nextTitleIconOrigin, y: floorToScreenPixels(titleFrame.maxY - lastLineRect.height * 0.5 - badgesSize.height / 2.0) - UIScreenPixel), size: badgesSize))
+                        nextTitleIconOrigin += badgesSize.width + 4.0
+                    } else if let telepathBadgesView = strongSelf.telepathBadgesView {
+                        strongSelf.telepathBadgesView = nil
+                        telepathBadgesView.removeFromSuperview()
                     }
                     
                     if let currentHiddenIconImage = currentHiddenIconImage {
