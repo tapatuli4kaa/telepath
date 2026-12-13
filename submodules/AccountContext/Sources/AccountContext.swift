@@ -1476,6 +1476,9 @@ public enum EmojiStatusSelectionControllerMode {
     case backgroundSelection(completion: (TelegramMediaFile?) -> Void)
     case customStatusSelection(completion: (TelegramMediaFile?, Int32?) -> Void)
     case quickReactionSelection(completion: () -> Void)
+    // Telepath: picks a reaction and hands it back instead of storing it (the quick reactions of telepath's
+    // appearance settings).
+    case telepathReactionSelection(completion: (MessageReaction.Reaction?) -> Void)
 }
 
 public enum WalletInfoScreenMode: Equatable, CaseIterable {

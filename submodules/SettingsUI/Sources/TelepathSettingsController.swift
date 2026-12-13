@@ -9,6 +9,7 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 import UndoUI
+import QuickReactionSetupController
 
 // Telepath's settings: a main page with the feature groups, laid out as Patchgram's, without icons. Every page is a
 // list of plain rows (`TelepathSettingsRow`) built from the current values; a row's id says what it does.
@@ -22,12 +23,20 @@ private enum TelepathSettingsRow: Equatable {
     /// Telepath: a button that does something at once, in the accent colour.
     case action(String)
     case info(String)
+    // Telepath: the live previews of the appearance page (patchgram's): the tab bar, the folder strip and the quick
+    // reactions over a sample message.
+    case tabsPreview(TelepathTabsPreviewState)
+    case foldersPreview(TelepathFoldersPreviewState)
+    case quickReactionsPreview(author: TelegramUser, reactions: [MessageReaction.Reaction], availableReactions: AvailableReactions?)
 }
 
 private struct TelepathSettingsEntry: ItemListNodeEntry {
     let id: Int32
     let sectionId: Int32
     let row: TelepathSettingsRow
+    /// the row's place on its page. the list keeps rows in this order, not the id's, so a row can come first in its
+    /// section (a preview) without renumbering the rows after it.
+    let order: Int32
 
     var section: ItemListSectionId {
         return self.sectionId
@@ -38,7 +47,7 @@ private struct TelepathSettingsEntry: ItemListNodeEntry {
     }
 
     static func <(lhs: TelepathSettingsEntry, rhs: TelepathSettingsEntry) -> Bool {
-        return lhs.id < rhs.id
+        return lhs.order < rhs.order
     }
 
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
@@ -65,17 +74,36 @@ private struct TelepathSettingsEntry: ItemListNodeEntry {
             })
         case let .info(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .tabsPreview(state):
+            let strings = TelepathStrings(presentationData.strings)
+            return TelepathTabsPreviewItem(context: arguments.context, presentationData: presentationData, previewTitle: strings.appearancePreview, state: state, sectionId: self.section)
+        case let .foldersPreview(state):
+            return TelepathFoldersPreviewItem(context: arguments.context, presentationData: presentationData, strings: TelepathStrings(presentationData.strings), state: state, sectionId: self.section)
+        case let .quickReactionsPreview(author, reactions, availableReactions):
+            let fullPresentationData = arguments.context.sharedContext.currentPresentationData.with { $0 }
+            let strings = TelepathStrings(presentationData.strings)
+            return TelepathQuickReactionsPreviewItem(context: arguments.context, presentationData: fullPresentationData, systemStyle: .glass, author: author, chatTitle: "telepath", messageText: strings.appearanceQuickReactionsPreviewText, reactions: reactions, availableReactions: availableReactions, selectReaction: { index, sourceView in
+                arguments.selectQuickReaction(index, sourceView)
+            }, moveReaction: { fromIndex, toIndex in
+                arguments.moveQuickReaction(fromIndex, toIndex)
+            }, sectionId: self.section)
         }
     }
 }
 
 private final class TelepathSettingsArguments {
+    let context: AccountContext
     let toggle: (Int32, Bool) -> Void
     let select: (Int32) -> Void
+    let selectQuickReaction: (Int, UIView) -> Void
+    let moveQuickReaction: (Int, Int) -> Void
 
-    init(toggle: @escaping (Int32, Bool) -> Void, select: @escaping (Int32) -> Void) {
+    init(context: AccountContext, toggle: @escaping (Int32, Bool) -> Void, select: @escaping (Int32) -> Void, selectQuickReaction: @escaping (Int, UIView) -> Void, moveQuickReaction: @escaping (Int, Int) -> Void) {
+        self.context = context
         self.toggle = toggle
         self.select = select
+        self.selectQuickReaction = selectQuickReaction
+        self.moveQuickReaction = moveQuickReaction
     }
 }
 
@@ -93,7 +121,7 @@ private struct TelepathSettingsBuilder {
         if self.sectionId < 0 {
             self.sectionId = 0
         }
-        self.entries.append(TelepathSettingsEntry(id: id, sectionId: self.sectionId, row: row))
+        self.entries.append(TelepathSettingsEntry(id: id, sectionId: self.sectionId, row: row, order: Int32(self.entries.count)))
     }
 
     /// A row's id: its section's hundreds plus its place.
@@ -102,12 +130,22 @@ private struct TelepathSettingsBuilder {
     }
 }
 
+/// what a page's rows are built from besides the flags.
+private struct TelepathSettingsPageData {
+    let callListSettings: CallListSettings
+    let availableReactions: AvailableReactions?
+    let accountPeer: EnginePeer?
+}
+
 /// A settings page: what it shows, and what each row id does when toggled or tapped.
 private struct TelepathSettingsPage {
     let title: (TelepathStrings) -> String
-    let entries: (TelepathStrings, CallListSettings) -> [TelepathSettingsEntry]
+    let entries: (TelepathStrings, TelepathSettingsPageData) -> [TelepathSettingsEntry]
     let toggle: (Int32, Bool) -> Void
     let select: (Int32) -> Void
+    // Telepath: the quick reactions preview: a reaction tapped (its index and view) and one dragged to another place.
+    var selectQuickReaction: (Int, UIView) -> Void = { _, _ in }
+    var moveQuickReaction: (Int, Int) -> Void = { _, _ in }
 }
 
 private func telepathSettingsPageController(context: AccountContext, page: @escaping (@escaping (ViewController) -> Void) -> TelepathSettingsPage) -> ViewController {
@@ -117,12 +155,16 @@ private func telepathSettingsPageController(context: AccountContext, page: @esca
     let currentPage = page({ controller in
         pushImpl?(controller)
     })
-    let arguments = TelepathSettingsArguments(toggle: { id, value in
+    let arguments = TelepathSettingsArguments(context: context, toggle: { id, value in
         currentPage.toggle(id, value)
         version.set(0)
     }, select: { id in
         currentPage.select(id)
         version.set(0)
+    }, selectQuickReaction: { index, sourceView in
+        currentPage.selectQuickReaction(index, sourceView)
+    }, moveQuickReaction: { fromIndex, toIndex in
+        currentPage.moveQuickReaction(fromIndex, toIndex)
     })
 
     let callListSettings = context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.callListSettings])
@@ -132,11 +174,18 @@ private func telepathSettingsPageController(context: AccountContext, page: @esca
 
     let flagsUpdated: Signal<Void, NoError> = .single(Void()) |> then(TelepathFlags.updated)
 
-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, version.get(), flagsUpdated, callListSettings)
-    |> map { presentationData, _, _, callListSettings -> (ItemListControllerState, (ItemListNodeState, TelepathSettingsArguments)) in
+    // Telepath: for the quick reactions preview of the appearance page.
+    let reactionData = combineLatest(
+        context.engine.stickers.availableReactions(),
+        context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+    )
+
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, version.get(), flagsUpdated, callListSettings, reactionData)
+    |> map { presentationData, _, _, callListSettings, reactionData -> (ItemListControllerState, (ItemListNodeState, TelepathSettingsArguments)) in
         let strings = TelepathStrings(presentationData.strings)
+        let pageData = TelepathSettingsPageData(callListSettings: callListSettings, availableReactions: reactionData.0, accountPeer: reactionData.1)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(currentPage.title(strings)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: currentPage.entries(strings, callListSettings), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: currentPage.entries(strings, pageData), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 
@@ -237,13 +286,25 @@ private func telepathMessagesController(context: AccountContext) -> ViewControll
 
 private let telepathTripleTapReactions: [String] = ["❤", "👍", "🔥", "😁", "👎", "🤡"]
 
+/// the quick reactions the appearance page's preview shows, kept for the preview's taps and drags, which act on the
+/// list as shown (the defaults while none are stored).
+private final class TelepathQuickReactionsPreviewState {
+    var reactions: [MessageReaction.Reaction] = []
+    var availableReactions: AvailableReactions?
+}
+
 private func telepathAppearanceController(context: AccountContext) -> ViewController {
     let accountManager = context.sharedContext.accountManager
+    let quickReactionsState = TelepathQuickReactionsPreviewState()
     return telepathSettingsPageController(context: context, page: { push in
-        return TelepathSettingsPage(title: { $0.settingsAppearance }, entries: { strings, callListSettings in
+        var page = TelepathSettingsPage(title: { $0.settingsAppearance }, entries: { strings, pageData in
+            let callListSettings = pageData.callListSettings
             var b = TelepathSettingsBuilder()
 
+            // a preview row comes first in its section with an id past the section's other rows (the list orders rows
+            // by their place, not their id), so the ids of the rows after it stay as they were.
             b.header(strings.appearanceTabsHeader)
+            b.add(id: b.id(50), .tabsPreview(TelepathTabsPreviewState(showContactsTab: TelepathFlags.showContactsTab, showCallsTab: callListSettings.showTab, showNewsTab: TelepathFlags.showNewsTab, showTabNames: TelepathFlags.showTabNames, wideTabBar: TelepathFlags.wideTabBar)))
             b.add(id: b.id(1), .toggle(strings.appearanceShowContactsTab, TelepathFlags.showContactsTab, enabled: true))
             b.add(id: b.id(2), .toggle(strings.appearanceShowCallsTab, callListSettings.showTab, enabled: true))
             b.add(id: b.id(3), .toggle(strings.appearanceShowNewsTab, TelepathFlags.showNewsTab, enabled: true))
@@ -251,6 +312,7 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             b.add(id: b.id(5), .toggle(strings.appearanceWideTabBar, TelepathFlags.wideTabBar, enabled: true))
 
             b.header(strings.appearanceFoldersHeader)
+            b.add(id: b.id(50), .foldersPreview(TelepathFoldersPreviewState(foldersAtBottom: TelepathFlags.foldersAtBottom, hideAllChats: TelepathFlags.hideAllChats, smallerSpacing: TelepathFlags.smallerFolderSpacing, allChatsTitle: TelepathFlags.allChatsTitle, folderBadge: TelepathFlags.folderBadge)))
             b.add(id: b.id(1), .toggle(strings.appearanceFoldersAtBottom, TelepathFlags.foldersAtBottom, enabled: true))
             b.add(id: b.id(2), .toggle(strings.appearanceHideAllChats, TelepathFlags.hideAllChats, enabled: true))
             b.add(id: b.id(3), .toggle(strings.appearanceSmallerSpacing, TelepathFlags.smallerFolderSpacing, enabled: true))
@@ -267,12 +329,30 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             b.add(id: b.id(5), .toggle(strings.appearanceOpenLastFolder, TelepathFlags.openLastFolder, enabled: true))
             b.add(id: b.id(6), .toggle(strings.appearanceFolderBadge, TelepathFlags.folderBadge, enabled: true))
 
+            // as patchgram's: the switches below "hide reactions" have nothing to do while it is on; the preview
+            // shows while the bar follows the chosen reactions (neither hidden nor telegram's own).
             b.header(strings.appearanceReactionsHeader)
-            b.add(id: b.id(1), .toggle(strings.appearanceHideReactions, TelepathFlags.hideReactions, enabled: true))
-            b.add(id: b.id(2), .toggle(strings.appearanceDoubleTapReactions, TelepathFlags.doubleTapReactions, enabled: true))
-            b.add(id: b.id(3), .toggle(strings.appearanceTripleTapReactions, TelepathFlags.tripleTapReactions, enabled: true))
-            if TelepathFlags.tripleTapReactions {
+            let hideReactions = TelepathFlags.hideReactions
+            b.add(id: b.id(1), .toggle(strings.appearanceHideReactions, hideReactions, enabled: true))
+            b.add(id: b.id(2), .toggle(strings.appearanceDoubleTapReactions, TelepathFlags.doubleTapReactions, enabled: !hideReactions))
+            b.add(id: b.id(3), .toggle(strings.appearanceTripleTapReactions, TelepathFlags.tripleTapReactions, enabled: !hideReactions))
+            if !hideReactions && TelepathFlags.tripleTapReactions {
                 b.add(id: b.id(4), .choice(strings.appearanceTripleTapReaction, TelepathFlags.tripleTapReaction))
+            }
+            let availableReactionValues = pageData.availableReactions?.reactions.filter { $0.isEnabled }.map { $0.value } ?? []
+            let quickReactions = Array(TelepathFlags.effectiveQuickReactions(available: availableReactionValues).prefix(TelepathFlags.quickReactionsVisibleCount))
+            quickReactionsState.reactions = quickReactions
+            quickReactionsState.availableReactions = pageData.availableReactions
+            let editsQuickReactions = !hideReactions && !TelepathFlags.hideSuggestedReactions && !TelepathFlags.serverSuggestedReactions && !quickReactions.isEmpty
+            if editsQuickReactions {
+                b.add(id: b.id(5), .quickReactionsPreview(author: telepathQuickReactionsPreviewAuthor(accountPeer: pageData.accountPeer), reactions: quickReactions, availableReactions: pageData.availableReactions))
+            }
+            b.add(id: b.id(6), .toggle(strings.appearanceHideSuggestedReactions, TelepathFlags.hideSuggestedReactions, enabled: !hideReactions))
+            if !hideReactions && !TelepathFlags.hideSuggestedReactions {
+                b.add(id: b.id(7), .toggle(strings.appearanceServerSuggestedReactions, TelepathFlags.serverSuggestedReactions, enabled: true))
+            }
+            if editsQuickReactions {
+                b.add(id: b.id(8), .info(strings.appearanceQuickReactionsInfo))
             }
 
             b.header(strings.appearanceGalleryHeader)
@@ -329,6 +409,10 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
                 TelepathFlags.doubleTapReactions = value
             case 203:
                 TelepathFlags.tripleTapReactions = value
+            case 206:
+                TelepathFlags.hideSuggestedReactions = value
+            case 207:
+                TelepathFlags.serverSuggestedReactions = value
             case 301:
                 TelepathFlags.galleryCamera = value
             case 302:
@@ -370,7 +454,24 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
                 break
             }
         })
+        page.selectQuickReaction = { index, sourceView in
+            telepathPresentQuickReactionPicker(context: context, reactions: quickReactionsState.reactions, availableReactions: quickReactionsState.availableReactions, index: index, sourceView: sourceView)
+        }
+        page.moveQuickReaction = { fromIndex, toIndex in
+            telepathMoveQuickReaction(reactions: quickReactionsState.reactions, fromIndex: fromIndex, toIndex: toIndex)
+        }
+        return page
     })
+}
+
+/// the quick reactions preview's message author: the account's own name, photo and colour on another id, so the
+/// message is drawn incoming, with its avatar and name (as patchgram's).
+private func telepathQuickReactionsPreviewAuthor(accountPeer: EnginePeer?) -> TelegramUser {
+    let authorId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(2))
+    if let accountPeer, case let .user(user) = accountPeer {
+        return TelegramUser(id: authorId, accessHash: user.accessHash, firstName: user.firstName ?? "telepath", lastName: user.lastName, username: nil, phone: nil, photo: user.photo, botInfo: nil, restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: user.nameColor ?? .preset(.blue), backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
+    }
+    return TelegramUser(id: authorId, accessHash: nil, firstName: "telepath", lastName: "", username: nil, phone: nil, photo: [], botInfo: nil, restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: .preset(.blue), backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
 }
 
 // MARK: - Settings

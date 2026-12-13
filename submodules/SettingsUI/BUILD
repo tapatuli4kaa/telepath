@@ -154,6 +154,10 @@ swift_library(
         # Telepath: the name prompt of Settings Profiles and the crash logs viewer.
         "//submodules/PromptUI:PromptUI",
         "//submodules/CrashReporting:CrashReporting",
+        # Telepath: the previews of the appearance settings (tab bar, folder tabs).
+        "//submodules/TelegramUI/Components/TabBarComponent",
+        "//submodules/TelegramUI/Components/HorizontalTabsComponent",
+        "//submodules/TelegramUI/Components/HeaderPanelContainerComponent",
     ],
     visibility = [
         "//visibility:public",

@@ -76,6 +76,15 @@ public struct TelepathStrings {
     public var appearanceDoubleTapReactions: String { return self.text("Double-Tap Reaction", "Реакция по двойному нажатию") }
     public var appearanceTripleTapReactions: String { return self.text("Triple-Tap Reaction", "Реакция по тройному нажатию") }
     public var appearanceTripleTapReaction: String { return self.text("Reaction for Triple Tap", "Реакция для тройного нажатия") }
+    public var appearanceHideSuggestedReactions: String { return self.text("Hide Suggested", "Скрыть предложенные") }
+    public var appearanceServerSuggestedReactions: String { return self.text("Telegram's Suggestions", "Подсказки Telegram") }
+    public var appearanceQuickReactionsInfo: String { return self.text("Tap to replace, hold to reorder.", "Нажмите, чтобы заменить, удерживайте, чтобы переставить.") }
+    public var appearanceQuickReactionsPreviewText: String { return self.text("Hello from telepath", "Привет из telepath") }
+    public var appearancePreview: String { return self.text("Preview", "Предпросмотр") }
+    public var appearancePreviewFolderPrivate: String { return self.text("PM", "ЛС") }
+    public var appearancePreviewFolderChannels: String { return self.text("Channels", "Каналы") }
+    public var appearancePreviewFolderFriends: String { return self.text("Friends", "Друзья") }
+    public var appearancePreviewFolderNews: String { return self.text("News", "Новости") }
     public var appearanceGalleryHeader: String { return self.text("GALLERY", "ГАЛЕРЕЯ") }
     public var appearanceGalleryCamera: String { return self.text("Camera in Gallery", "Камера в галерее") }
     public var appearanceGalleryCameraPreview: String { return self.text("Camera Preview in Gallery", "Превью камеры в галерее") }

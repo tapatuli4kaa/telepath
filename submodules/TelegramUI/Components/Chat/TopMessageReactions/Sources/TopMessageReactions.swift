@@ -270,6 +270,12 @@ public func topMessageReactions(context: AccountContext, message: EngineRawMessa
             return tagMessageReactions(context: context, subPeerId: subPeerId)
         }
     }
+
+    // Telepath: "hide suggested" (as patchgram's): nothing is offered, so the menu opens without a reaction bar.
+    // the saved messages' tag bar above is a different thing and keeps working.
+    if TelepathFlags.hideSuggestedReactions {
+        return .single([])
+    }
     
     let topReactions = context.engine.data.subscribe(TelegramEngine.EngineData.Item.OrderedLists.ListItems(collectionId: Namespaces.OrderedItemList.CloudTopReactions))
     |> map { items -> [RecentReactionItem] in
@@ -303,13 +309,24 @@ public func topMessageReactions(context: AccountContext, message: EngineRawMessa
         }
     }
 
+    // Telepath: a chosen custom quick reaction has no file until it is resolved, and without one there is nothing to
+    // put in the bar.
+    let quickReactionCustomFileIds: [Int64] = TelepathFlags.serverSuggestedReactions ? [] : TelepathFlags.quickReactionValues.compactMap { reaction -> Int64? in
+        if case let .custom(fileId) = reaction {
+            return fileId
+        }
+        return nil
+    }
+    let quickReactionFiles: Signal<[Int64: TelegramMediaFile], NoError> = quickReactionCustomFileIds.isEmpty ? .single([:]) : context.engine.stickers.resolveInlineStickers(fileIds: quickReactionCustomFileIds)
+
     return combineLatest(
         context.engine.stickers.availableReactions(),
         allowedReactionsWithFiles,
-        topReactions
+        topReactions,
+        quickReactionFiles
     )
     |> take(1)
-    |> map { availableReactions, allowedReactionsAndFiles, topReactions -> [ReactionItem] in
+    |> map { availableReactions, allowedReactionsAndFiles, topReactions, quickReactionFiles -> [ReactionItem] in
         guard let availableReactions = availableReactions, let allowedReactionsAndFiles = allowedReactionsAndFiles else {
             return []
         }
@@ -472,8 +489,86 @@ public func topMessageReactions(context: AccountContext, message: EngineRawMessa
             }
         }
 
-        return result
+        // Telepath: "telegram's suggestions" keeps the bar as the server's lists build it; otherwise the quick
+        // reactions chosen in telepath's appearance settings lead it.
+        if TelepathFlags.serverSuggestedReactions {
+            return result
+        }
+        return telepathApplyQuickReactions(to: result, availableReactions: availableReactions, allowedReactions: allowedReactionsAndFiles.reactions, quickReactionFiles: quickReactionFiles)
     }
+}
+
+/// Telepath (from patchgram's "suggest reaction"): brings the quick reactions chosen in the appearance settings to the
+/// front of the bar, in their order.
+///
+/// reordering alone is not enough: a chat with no restrictions gets the account's top reactions, and a reaction the
+/// account never used is not in them, so a chosen one that is missing is built here, from the available reactions
+/// for a built-in one and from the resolved file for a custom one. what a chat forbids is still not offered.
+private func telepathApplyQuickReactions(to items: [ReactionItem], availableReactions: AvailableReactions, allowedReactions: AllowedReactions, quickReactionFiles: [Int64: TelegramMediaFile]) -> [ReactionItem] {
+    let quickReactions = TelepathFlags.effectiveQuickReactions(available: availableReactions.reactions.filter { $0.isEnabled }.map { $0.value })
+    if quickReactions.isEmpty {
+        return items
+    }
+
+    let isAllowed: (MessageReaction.Reaction) -> Bool = { reaction in
+        switch allowedReactions {
+        case let .set(set):
+            return set.contains(reaction)
+        case .all:
+            return true
+        }
+    }
+
+    // the paid entry is already permission-checked and pinned first above; the quick reactions go after it.
+    var remaining = items.filter { $0.reaction.rawValue != .stars && isAllowed($0.reaction.rawValue) }
+    var result = items.filter { $0.reaction.rawValue == .stars }
+    for value in quickReactions {
+        if !isAllowed(value) {
+            continue
+        }
+        if let index = remaining.firstIndex(where: { $0.reaction.rawValue == value }) {
+            result.append(remaining.remove(at: index))
+            continue
+        }
+        switch value {
+        case .builtin:
+            guard let reaction = availableReactions.reactions.first(where: { $0.value == value }), reaction.isEnabled else {
+                continue
+            }
+            guard let centerAnimation = reaction.centerAnimation, let aroundAnimation = reaction.aroundAnimation else {
+                continue
+            }
+            result.append(ReactionItem(
+                reaction: ReactionItem.Reaction(rawValue: reaction.value),
+                appearAnimation: reaction.appearAnimation,
+                stillAnimation: reaction.selectAnimation,
+                listAnimation: centerAnimation,
+                largeListAnimation: reaction.activateAnimation,
+                applicationAnimation: aroundAnimation,
+                largeApplicationAnimation: reaction.effectAnimation,
+                isCustom: false
+            ))
+        case let .custom(fileId):
+            guard let resolvedFile = quickReactionFiles[fileId] else {
+                continue
+            }
+            let file = TelegramMediaFile.Accessor(resolvedFile)
+            result.append(ReactionItem(
+                reaction: ReactionItem.Reaction(rawValue: .custom(file.fileId.id)),
+                appearAnimation: file,
+                stillAnimation: file,
+                listAnimation: file,
+                largeListAnimation: file,
+                applicationAnimation: nil,
+                largeApplicationAnimation: nil,
+                isCustom: true
+            ))
+        case .stars:
+            continue
+        }
+    }
+    // the rest keep their order behind the chosen ones.
+    return result + remaining
 }
 
 public func effectMessageReactions(context: AccountContext) -> Signal<[ReactionItem], NoError> {

@@ -1419,7 +1419,8 @@ public final class EmojiStatusSelectionController: ViewController {
                 
                 var animateOutToView = false
                 switch controller.mode {
-                case .backgroundSelection, .customStatusSelection, .quickReactionSelection:
+                // Telepath: and telepath's reaction selection.
+                case .backgroundSelection, .customStatusSelection, .quickReactionSelection, .telepathReactionSelection:
                     if let itemFile = item?.itemFile, itemFile.fileId.id != 0 {
                         animateOutToView = true
                     }
@@ -1476,6 +1477,24 @@ public final class EmojiStatusSelectionController: ViewController {
                     }
                     
                     completion()
+                case let .telepathReactionSelection(completion):
+                    // Telepath: resolved as above (a file of a built-in reaction is that reaction, anything else a
+                    // custom one), but handed back rather than stored.
+                    var selectedReaction: MessageReaction.Reaction?
+                    if let itemFile = item?.itemFile {
+                        if let availableReactions = self.availableReactions {
+                            for reaction in availableReactions.reactions {
+                                if reaction.selectAnimation.fileId == itemFile.fileId {
+                                    selectedReaction = reaction.value
+                                    break
+                                }
+                            }
+                        }
+                        if selectedReaction == nil {
+                            selectedReaction = .custom(itemFile.fileId.id)
+                        }
+                    }
+                    completion(selectedReaction)
                 }
                 
                 if animateOutToView, item != nil, let destinationView = controller.destinationItemView() {

@@ -226,6 +226,91 @@ public enum TelepathFlags {
         set { setString("tripleTapReaction", newValue) }
     }
 
+    /// no reaction bar in a message's context menu (as patchgram's "hide suggested"). the saved messages' tag bar
+    /// stays.
+    public static var hideSuggestedReactions: Bool {
+        get { return bool("hideSuggestedReactions", false) }
+        set { setBool("hideSuggestedReactions", newValue) }
+    }
+
+    /// the context menu's reaction bar keeps telegram's own order (the account's top reactions, the chat's allowed
+    /// set) instead of leading with `quickReactions` (as patchgram's "telegram's suggestions").
+    public static var serverSuggestedReactions: Bool {
+        get { return bool("serverSuggestedReactions", false) }
+        set { setBool("serverSuggestedReactions", newValue) }
+    }
+
+    /// how many quick reactions the settings' preview shows and edits.
+    public static let quickReactionsVisibleCount = 7
+
+    /// the reactions a message's context menu offers first, in order, as chosen in the settings' preview: a
+    /// built-in one is stored as its emoji, a custom one as `custom:<fileId>`. empty means `defaultQuickReactions`.
+    public static var quickReactions: [String] {
+        get {
+            let value = string("quickReactions", "")
+            if value.isEmpty {
+                return []
+            }
+            return value.components(separatedBy: "\n").filter { !$0.isEmpty }
+        }
+        set { setString("quickReactions", newValue.joined(separator: "\n")) }
+    }
+
+    /// `quickReactions` as reactions; anything unparseable is dropped.
+    public static var quickReactionValues: [MessageReaction.Reaction] {
+        return quickReactions.compactMap(parseQuickReaction)
+    }
+
+    /// the order used while nothing is stored: the first enabled reactions telegram makes available, so the
+    /// settings' preview and the menu agree.
+    public static func defaultQuickReactions(available: [MessageReaction.Reaction]) -> [MessageReaction.Reaction] {
+        var result: [MessageReaction.Reaction] = []
+        for reaction in available {
+            if formatQuickReaction(reaction) == nil || result.contains(reaction) {
+                continue
+            }
+            result.append(reaction)
+            if result.count == quickReactionsVisibleCount {
+                break
+            }
+        }
+        return result
+    }
+
+    /// the stored quick reactions, or the defaults while none are stored.
+    public static func effectiveQuickReactions(available: [MessageReaction.Reaction]) -> [MessageReaction.Reaction] {
+        let stored = quickReactionValues
+        if !stored.isEmpty {
+            return stored
+        }
+        return defaultQuickReactions(available: available)
+    }
+
+    public static func formatQuickReaction(_ reaction: MessageReaction.Reaction) -> String? {
+        switch reaction {
+        case let .builtin(value):
+            return value.isEmpty ? nil : value
+        case let .custom(fileId):
+            return "custom:\(fileId)"
+        case .stars:
+            // a paid reaction is a payment, not a preference.
+            return nil
+        }
+    }
+
+    public static func parseQuickReaction(_ value: String) -> MessageReaction.Reaction? {
+        if value.hasPrefix("custom:") {
+            guard let fileId = Int64(value.dropFirst("custom:".count)) else {
+                return nil
+            }
+            return .custom(fileId)
+        }
+        if value.isEmpty {
+            return nil
+        }
+        return .builtin(value)
+    }
+
     // MARK: - Gallery
 
     /// The camera tile in the attachment gallery.
