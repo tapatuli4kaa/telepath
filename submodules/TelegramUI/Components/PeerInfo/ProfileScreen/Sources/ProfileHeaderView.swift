@@ -824,7 +824,7 @@ final class ProfileHeaderView: UIView {
                             animationRenderer: context.animationRenderer,
                             content: .animation(content: self.markEmoji(fileIds[index]), size: CGSize(width: 80.0, height: 80.0), placeholderColor: theme.list.mediaPlaceholderColor, themeColor: colors.premiumBadge, loopMode: .forever),
                             // The collectible gifts' particles around each badge.
-                            particleColor: UIColor.white,
+                            particleColor: TelepathFlags.badgeParticles ? UIColor.white : nil,
                             size: markSize,
                             isVisibleForAnimations: true,
                             useSharedAnimation: true,

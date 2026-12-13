@@ -291,6 +291,11 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             b.add(id: b.id(2), .toggle(strings.appearanceChatSnowfall, TelepathFlags.chatSnowfall, enabled: true))
             b.add(id: b.id(3), .link(strings.appearanceChatsAndChannels))
 
+            // Last, so the sections above keep their row ids.
+            b.header(strings.appearanceBadgesHeader)
+            b.add(id: b.id(1), .toggle(strings.appearanceShowBadges, TelepathFlags.showBadges, enabled: true))
+            b.add(id: b.id(2), .toggle(strings.appearanceBadgeParticles, TelepathFlags.badgeParticles, enabled: TelepathFlags.showBadges))
+
             return b.entries
         }, toggle: { id, value in
             switch id {
@@ -336,6 +341,10 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
                 TelepathFlags.fixInvisibleName = value
             case 602:
                 TelepathFlags.chatSnowfall = value
+            case 701:
+                TelepathFlags.showBadges = value
+            case 702:
+                TelepathFlags.badgeParticles = value
             default:
                 break
             }

@@ -71,6 +71,9 @@ public final class TelepathBadgeStore {
         return self.updatedPipe.signal()
     }
 
+    private var flagsDisposable: Disposable?
+    private var shownFlags: (Bool, Bool) = (true, true)
+
     private init() {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15.0
@@ -87,10 +90,32 @@ public final class TelepathBadgeStore {
                 }
             }
         }
+        // The badge switches redraw every badge shown: `updated` names each id this store knows.
+        self.shownFlags = (TelepathFlags.showBadges, TelepathFlags.badgeParticles)
+        self.flagsDisposable = (TelepathFlags.updated |> deliverOnMainQueue).start(next: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            let flags = (TelepathFlags.showBadges, TelepathFlags.badgeParticles)
+            if flags == self.shownFlags {
+                return
+            }
+            self.shownFlags = flags
+            self.lock.lock()
+            let userIds = Array(self.entries.keys)
+            self.lock.unlock()
+            for userId in userIds {
+                self.updatedPipe.putNext(userId)
+            }
+        })
     }
 
     /// The badges known for `userId`; nil until they have been asked for. Asks the server when they are missing or stale.
     public func badges(userId: Int64) -> [TelepathBadge]? {
+        // Turned off in the appearance settings: none, and nothing is fetched.
+        if !TelepathFlags.showBadges {
+            return nil
+        }
         let now = Date().timeIntervalSince1970
         self.lock.lock()
         let entry = self.entries[userId]

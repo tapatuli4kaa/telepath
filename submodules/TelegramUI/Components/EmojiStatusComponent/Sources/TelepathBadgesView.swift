@@ -72,7 +72,7 @@ public final class TelepathBadgesView: UIView {
                     animationCache: animationCache,
                     animationRenderer: animationRenderer,
                     content: .animation(content: .customEmoji(fileId: fileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: placeholderColor, themeColor: themeColor, loopMode: .count(2)),
-                    particleColor: particleColor,
+                    particleColor: TelepathFlags.badgeParticles ? particleColor : nil,
                     isVisibleForAnimations: isVisibleForAnimations,
                     action: nil
                 )),

@@ -83,6 +83,9 @@ public struct TelepathStrings {
     public var appearanceDisableAds: String { return self.text("Disable Ads", "Отключить рекламу") }
     public var appearanceDisableProxySponsor: String { return self.text("Disable Proxy Sponsor", "Отключить спонсора прокси") }
     public var appearanceNamesHeader: String { return self.text("NAMES", "ИМЕНА") }
+    public var appearanceBadgesHeader: String { return self.text("BADGES", "БЕЙДЖИ") }
+    public var appearanceShowBadges: String { return self.text("Show Badges", "Показывать бейджи") }
+    public var appearanceBadgeParticles: String { return self.text("Badge Particles", "Партиклы у бейджей") }
     public var appearanceFixInvisibleName: String { return self.text("Fix Invisible Names", "Исправлять невидимое имя") }
     public var appearanceOtherHeader: String { return self.text("OTHER", "ДРУГОЕ") }
     public var appearanceChatSnowfall: String { return self.text("Snow in Chats", "Снег в чатах") }

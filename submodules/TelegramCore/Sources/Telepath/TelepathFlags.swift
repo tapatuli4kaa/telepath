@@ -186,6 +186,20 @@ public enum TelepathFlags {
         set { setBool("folderBadge", newValue) }
     }
 
+    // MARK: - Badges
+
+    /// Telepath badges (`TelepathBadgeStore`) beside names; off, none are shown or fetched.
+    public static var showBadges: Bool {
+        get { return bool("showBadges", true) }
+        set { setBool("showBadges", newValue) }
+    }
+
+    /// A collectible gift's particles around each badge.
+    public static var badgeParticles: Bool {
+        get { return bool("badgeParticles", true) }
+        set { setBool("badgeParticles", newValue) }
+    }
+
     // MARK: - Reactions
 
     /// No reactions under messages.

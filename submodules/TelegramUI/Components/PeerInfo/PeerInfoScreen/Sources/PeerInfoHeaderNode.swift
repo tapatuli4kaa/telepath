@@ -1328,7 +1328,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                             animationCache: self.animationCache,
                             animationRenderer: self.animationRenderer,
                             content: .animation(content: .customEmoji(fileId: fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: presentationData.theme.list.mediaPlaceholderColor, themeColor: navigationContentsAccentColor, loopMode: .forever),
-                            particleColor: UIColor.white,
+                            particleColor: TelepathFlags.badgeParticles ? UIColor.white : nil,
                             isVisibleForAnimations: true,
                             useSharedAnimation: true,
                             action: regularAction
@@ -1343,7 +1343,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                             animationCache: self.animationCache,
                             animationRenderer: self.animationRenderer,
                             content: .animation(content: .customEmoji(fileId: fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: navigationContentsAccentColor, themeColor: navigationContentsAccentColor, loopMode: .forever),
-                            particleColor: UIColor.white,
+                            particleColor: TelepathFlags.badgeParticles ? UIColor.white : nil,
                             isVisibleForAnimations: true,
                             useSharedAnimation: true,
                             action: expandedAction
