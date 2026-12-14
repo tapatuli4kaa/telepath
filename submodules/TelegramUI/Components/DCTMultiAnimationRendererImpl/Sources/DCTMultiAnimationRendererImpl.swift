@@ -453,6 +453,10 @@ private final class ItemAnimationContext {
     private var currentFrame: Frame?
     private var loadingFrameTaskId: Int?
     private var nextLoadingFrameTaskId: Int = 0
+    // Telepath: true from the moment a frame task is handed out until its completion has run on the main queue, also
+    // when setFrameIndex dropped the task's result meanwhile. tasks are dealt over several decode queues, so a second
+    // task for the item must not start while one may still be decoding.
+    private var isFrameTaskInFlight: Bool = false
 
     private(set) var isPlaying: Bool = false {
         didSet {
@@ -587,7 +591,7 @@ private final class ItemAnimationContext {
         }
 
         var frameAdvance: AnimationCacheItem.Advance?
-        if self.loadingFrameTaskId == nil {
+        if self.loadingFrameTaskId == nil && !self.isFrameTaskInFlight {
             if let currentFrame = self.currentFrame, advanceTimestamp > 0.0 {
                 let result = itemFrameAdvance(frameDuration: currentFrame.duration, remainingDuration: currentFrame.remainingDuration, advanceTimestamp: advanceTimestamp)
                 currentFrame.remainingDuration = result.remainingDuration
@@ -602,6 +606,7 @@ private final class ItemAnimationContext {
             self.nextLoadingFrameTaskId += 1
 
             self.loadingFrameTaskId = taskId
+            self.isFrameTaskInFlight = true
             let useYuvA = self.useYuvA
 
             return LoadFrameGroupTask(task: { [weak self] in
@@ -635,6 +640,8 @@ private final class ItemAnimationContext {
                         return
                     }
 
+                    strongSelf.isFrameTaskInFlight = false
+
                     if strongSelf.loadingFrameTaskId != taskId {
                         return
                     }
@@ -646,8 +653,9 @@ private final class ItemAnimationContext {
                         for target in strongSelf.targets.copyItems() {
                             // Telepath: only copies that play get the frame: a visible copy keeps a shared animation
                             // running while copies scrolled away stay registered. one that starts playing again is
-                            // given the current frame (updateStateCallbacks in GroupContext.add).
-                            if let target = target.value, target.shouldBeAnimating {
+                            // given the current frame (updateStateCallbacks in GroupContext.add). a copy that has
+                            // nothing to show yet takes the frame too, since its placeholder is hidden below.
+                            if let target = target.value, (target.shouldBeAnimating || target.contents == nil) {
                                 if let image = currentFrame.frame.contentsAsImage {
                                     target.transitionToContents(image.cgImage!, didLoop: currentFrame.didLoop)
                                 } else if let pixelBuffer = currentFrame.frame.contentsAsCVPixelBuffer {
@@ -1096,7 +1104,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
             // Telepath: the tasks are dealt evenly over the decode queues, and each queue hands its frames to the main
             // queue as soon as it is done. split by the items' affinity (fixed when an item is added) the queues could
             // be far from even once items came and went, and all frames waited for the slowest queue. an item has at
-            // most one frame loading at a time (loadingFrameTaskId), so it never runs on two queues at once.
+            // most one frame task in flight (isFrameTaskInFlight), so it never runs on two queues at once.
             let queues = ItemAnimationContext.decodeQueues
             let bucketCount = min(queues.count, tasks.count)
             var buckets: [[LoadFrameGroupTask]] = Array(repeating: [], count: bucketCount)

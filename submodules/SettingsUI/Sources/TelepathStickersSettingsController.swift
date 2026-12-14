@@ -125,6 +125,49 @@ private struct TelepathStickersEntry: ItemListNodeEntry {
         return self.id
     }
 
+    /// Telepath: the row's name in a tp://settings link.
+    var deepLink: String? {
+        if let button = TelepathKeyboardButton(rawValue: self.id - TelepathStickersRowId.keyboardHeader.rawValue - 1), self.id > TelepathStickersRowId.keyboardHeader.rawValue, self.id < TelepathStickersRowId.keyboardInfo.rawValue {
+            switch button {
+            case .attach:
+                return telepathRow(deepLink: "stickers/attach-button")
+            case .commands:
+                return telepathRow(deepLink: "stickers/commands-button")
+            case .ttl:
+                return telepathRow(deepLink: "stickers/timer-button")
+            case .emoji:
+                return telepathRow(deepLink: "stickers/emoji-button")
+            case .gift:
+                return telepathRow(deepLink: "stickers/gift-button")
+            case .aiEditor:
+                return telepathRow(deepLink: "stickers/ai-editor-button")
+            case .article:
+                return telepathRow(deepLink: "stickers/article-button")
+            case .sendAs:
+                return telepathRow(deepLink: "stickers/send-as-button")
+            }
+        }
+        guard let rowId = TelepathStickersRowId(rawValue: self.id) else {
+            return nil
+        }
+        switch rowId {
+        case .sizeHeader, .keyboardHeader, .keyboardInfo, .recordingInfo:
+            return nil
+        case .size:
+            return telepathRow(deepLink: "stickers/sticker-size")
+        case .timestamp:
+            return telepathRow(deepLink: "stickers/sticker-timestamp")
+        case .recording:
+            return telepathRow(deepLink: "stickers/recording-button")
+        case .confirmBeforeSending:
+            return telepathRow(deepLink: "stickers/confirm-before-sending")
+        case .emojiTabFirst:
+            return telepathRow(deepLink: "stickers/emoji-tab-first")
+        case .standardEmojisFirst:
+            return telepathRow(deepLink: "stickers/standard-emojis-first")
+        }
+    }
+
     static func <(lhs: TelepathStickersEntry, rhs: TelepathStickersEntry) -> Bool {
         return lhs.id < rhs.id
     }
@@ -203,7 +246,8 @@ private func telepathStickersEntries(strings: TelepathStrings, expandedRows: Set
     return entries
 }
 
-func telepathStickersSettingsController(context: AccountContext) -> ViewController {
+// Telepath: `focus`, a tp://settings link's row.
+func telepathStickersSettingsController(context: AccountContext, focus: TelepathSettingsFocus? = nil) -> ViewController {
     let version = ValuePromise<Int>(0, ignoreRepeated: false)
     let expandedRowsValue = Atomic<Set<Int32>>(value: Set())
     let expandedRows = ValuePromise<Set<Int32>>(Set(), ignoreRepeated: true)
@@ -274,11 +318,14 @@ func telepathStickersSettingsController(context: AccountContext) -> ViewControll
     |> map { presentationData, _, _, expandedRows -> (ItemListControllerState, (ItemListNodeState, TelepathStickersArguments)) in
         let strings = TelepathStrings(presentationData.strings)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.stickersTitle), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: telepathStickersEntries(strings: strings, expandedRows: expandedRows), style: .blocks, animateChanges: true)
+        let entries = telepathStickersEntries(strings: strings, expandedRows: expandedRows)
+        let scrollToItem = focus?.update(rows: entries.map { $0.deepLink })
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, initialScrollToItem: scrollToItem, animateChanges: true)
         return (controllerState, (listState, arguments))
     }
 
     let controller = ItemListController(context: context, state: signal)
+    focus?.install(in: controller, context: context)
     return controller
 }
 

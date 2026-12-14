@@ -61,6 +61,82 @@ private func telepathSettingsMenuRows(presentationData: PresentationData) -> [Te
     ]
 }
 
+/// Telepath: a row's name in a tp://settings link, by the id it is stored under.
+private func telepathSettingsMenuDeepLink(rowId: String) -> String? {
+    switch rowId {
+    case "qrCode":
+        return telepathRow(deepLink: "settings-menu/qr-code")
+    case "search":
+        return telepathRow(deepLink: "settings-menu/search")
+    case "editProfile":
+        return telepathRow(deepLink: "settings-menu/edit-profile")
+    case "emojiStatus":
+        return telepathRow(deepLink: "settings-menu/emoji-status")
+    case "profileColor":
+        return telepathRow(deepLink: "settings-menu/profile-color")
+    case "avatar":
+        return telepathRow(deepLink: "settings-menu/avatar")
+    case "username":
+        return telepathRow(deepLink: "settings-menu/username")
+    case "myProfile":
+        return telepathRow(deepLink: "settings-menu/my-profile")
+    case "money":
+        return telepathRow(deepLink: "settings-menu/money")
+    case "proxy":
+        return telepathRow(deepLink: "settings-menu/proxy")
+    case "savedMessages":
+        return telepathRow(deepLink: "settings-menu/saved-messages")
+    case "recentCalls":
+        return telepathRow(deepLink: "settings-menu/recent-calls")
+    case "contacts":
+        return telepathRow(deepLink: "settings-menu/contacts")
+    case "devices":
+        return telepathRow(deepLink: "settings-menu/devices")
+    case "chatFolders":
+        return telepathRow(deepLink: "settings-menu/chat-folders")
+    case "notifications":
+        return telepathRow(deepLink: "settings-menu/notifications")
+    case "privacy":
+        return telepathRow(deepLink: "settings-menu/privacy")
+    case "dataAndStorage":
+        return telepathRow(deepLink: "settings-menu/data-and-storage")
+    case "appearance":
+        return telepathRow(deepLink: "settings-menu/appearance")
+    case "powerSaving":
+        return telepathRow(deepLink: "settings-menu/power-saving")
+    case "language":
+        return telepathRow(deepLink: "settings-menu/language")
+    case "premium":
+        return telepathRow(deepLink: "settings-menu/premium")
+    case "stars":
+        return telepathRow(deepLink: "settings-menu/stars")
+    case "ton":
+        return telepathRow(deepLink: "settings-menu/ton")
+    case "business":
+        return telepathRow(deepLink: "settings-menu/business")
+    case "sendGift":
+        return telepathRow(deepLink: "settings-menu/send-gift")
+    case "passport":
+        return telepathRow(deepLink: "settings-menu/passport")
+    case "watch":
+        return telepathRow(deepLink: "settings-menu/watch")
+    case "support":
+        return telepathRow(deepLink: "settings-menu/support")
+    case "faq":
+        return telepathRow(deepLink: "settings-menu/faq")
+    case "tips":
+        return telepathRow(deepLink: "settings-menu/tips")
+    case "folders.unread":
+        return telepathRow(deepLink: "settings-menu/folders-unread")
+    case "folders.personal":
+        return telepathRow(deepLink: "settings-menu/folders-personal")
+    case "profile.descriptions":
+        return telepathRow(deepLink: "settings-menu/profile-descriptions")
+    default:
+        return nil
+    }
+}
+
 private final class TelepathSettingsMenuArguments {
     let updateRow: (String, Bool) -> Void
 
@@ -109,6 +185,14 @@ private enum TelepathSettingsMenuEntry: ItemListNodeEntry {
         }
     }
 
+    /// Telepath: the row's name in a tp://settings link.
+    var deepLink: String? {
+        if case let .row(_, _, rowId, _, _, _) = self {
+            return telepathSettingsMenuDeepLink(rowId: rowId)
+        }
+        return nil
+    }
+
     static func <(lhs: TelepathSettingsMenuEntry, rhs: TelepathSettingsMenuEntry) -> Bool {
         return lhs.stableId < rhs.stableId
     }
@@ -128,7 +212,8 @@ private enum TelepathSettingsMenuEntry: ItemListNodeEntry {
     }
 }
 
-func telepathSettingsMenuController(context: AccountContext) -> ViewController {
+// Telepath: `focus`, a tp://settings link's row.
+func telepathSettingsMenuController(context: AccountContext, focus: TelepathSettingsFocus? = nil) -> ViewController {
     let arguments = TelepathSettingsMenuArguments(updateRow: { rowId, value in
         TelepathFlags.setShowsSettingsRow(rowId, value)
     })
@@ -156,9 +241,12 @@ func telepathSettingsMenuController(context: AccountContext) -> ViewController {
         entries.append(.footer(section: 2, id: 2999, text: strings.settingsMenuDescriptionsInfo))
 
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.settingsMenu), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
+        let scrollToItem = focus?.update(rows: entries.map { $0.deepLink })
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, initialScrollToItem: scrollToItem, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    focus?.install(in: controller, context: context)
+    return controller
 }

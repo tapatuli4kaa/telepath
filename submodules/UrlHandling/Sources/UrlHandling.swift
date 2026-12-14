@@ -1702,6 +1702,11 @@ public func resolveUrlImpl(context: AccountContext, peerId: EnginePeer.Id?, url:
             }
             
             var url = url
+            // Telepath: tp://settings links are telepath's own: they go on, unresolved, to the external url handler
+            // (`openExternalUrlImpl`), which opens telepath's settings.
+            if url.lowercased().hasPrefix("tp://settings") {
+                return .single(.result(.externalUrl(url)))
+            }
             if !url.contains("://") && !url.hasPrefix("tel:") && !url.hasPrefix("mailto:") && !url.hasPrefix("calshow:") {
                 if !(url.hasPrefix("http") || url.hasPrefix("https")) {
                     if let mappedURL = URL(string: "https://\(url)"), let host = mappedURL.host, host.lowercased().hasSuffix(".ton") {

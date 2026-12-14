@@ -40,6 +40,8 @@ private struct TelepathSettingsEntry: ItemListNodeEntry {
     /// a row can come first in its section (a preview) without renumbering the rows after it. a row keeps its place
     /// whatever rows show around it, which the list's animated diff needs.
     let order: Int32
+    /// Telepath: the row's name in a tp://settings link (`page/row`), nil for a row without one.
+    let deepLink: String?
 
     var section: ItemListSectionId {
         return self.sectionId
@@ -134,18 +136,19 @@ private struct TelepathSettingsBuilder {
 
     mutating func header(_ text: String) {
         self.sectionId += 1
-        self.add(id: self.sectionId * 100, .header(text), place: 0)
+        self.add(id: self.sectionId * 100, .header(text), place: 0, deepLink: nil)
     }
 
     /// a row goes in its section by `place`, by default its id's place in the section (its id past the section's
     /// hundreds) after the header. a place is the same in every state of the page, so the list can animate rows
     /// that show and hide: the order the rows were added in would move every row after one that appears.
-    mutating func add(id: Int32, _ row: TelepathSettingsRow, place: Int32? = nil) {
+    /// `deepLink` names the row in tp://settings links (`TelepathDeepLinks.swift`).
+    mutating func add(id: Int32, _ row: TelepathSettingsRow, place: Int32? = nil, deepLink: String? = nil) {
         if self.sectionId < 0 {
             self.sectionId = 0
         }
         let resolvedPlace = place ?? (100 + id % 100)
-        self.entries.append(TelepathSettingsEntry(id: id, sectionId: self.sectionId, row: row, order: self.sectionId * 1000 + resolvedPlace))
+        self.entries.append(TelepathSettingsEntry(id: id, sectionId: self.sectionId, row: row, order: self.sectionId * 1000 + resolvedPlace, deepLink: deepLink))
     }
 
     /// A row's id: its section's hundreds plus its place.
@@ -174,7 +177,23 @@ private struct TelepathSettingsPage {
     var moveQuickReaction: (Int, Int) -> Void = { _, _ in }
 }
 
-private func telepathSettingsPageController(context: AccountContext, page: @escaping (@escaping (ViewController) -> Void) -> TelepathSettingsPage) -> ViewController {
+/// Telepath: a page a tp://settings link opens, with the link's row to scroll to and blink.
+func telepathSettingsLinkedPageController(context: AccountContext, page: TelepathSettingsDeepLinkPage, focus: TelepathSettingsFocus?) -> ViewController {
+    switch page {
+    case .accounts:
+        return telepathAccountsController(context: context, focus: focus)
+    case .messages:
+        return telepathMessagesController(context: context, focus: focus)
+    case .appearance:
+        return telepathAppearanceController(context: context, focus: focus)
+    case .settings:
+        return telepathAppSettingsController(context: context, focus: focus)
+    default:
+        return telepathSettingsController(context: context)
+    }
+}
+
+private func telepathSettingsPageController(context: AccountContext, focus: TelepathSettingsFocus? = nil, page: @escaping (@escaping (ViewController) -> Void) -> TelepathSettingsPage) -> ViewController {
     let version = ValuePromise<Int>(0, ignoreRepeated: false)
     var pushImpl: ((ViewController) -> Void)?
     // Telepath: a choice row's options, in a menu anchored to the row.
@@ -224,8 +243,11 @@ private func telepathSettingsPageController(context: AccountContext, page: @esca
         let strings = TelepathStrings(presentationData.strings)
         let pageData = TelepathSettingsPageData(callListSettings: callListSettings, availableReactions: reactionData.0, accountPeer: reactionData.1)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(currentPage.title(strings)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let entries = currentPage.entries(strings, pageData)
+        // Telepath: a tp://settings link's row: the page opens scrolled to it.
+        let scrollToItem = focus?.update(rows: entries.map { $0.deepLink })
         // Telepath: rows that a switch shows or hides come and go animated.
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: currentPage.entries(strings, pageData), style: .blocks, animateChanges: true)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, initialScrollToItem: scrollToItem, animateChanges: true)
         return (controllerState, (listState, arguments))
     }
 
@@ -239,6 +261,8 @@ private func telepathSettingsPageController(context: AccountContext, page: @esca
         }
         telepathPresentPicker(context: context, controller: controller, sourceNode: sourceNode, options: options)
     }
+    // Telepath: the link's row blinks once the page shows.
+    focus?.install(in: controller, context: context)
     return controller
 }
 
@@ -359,48 +383,48 @@ private func telepathProfileCoveringOptions(_ field: TelepathProfileField, own: 
 
 // telepath: the accounts page: adding accounts past the limit, notifications per account, what profiles show
 // (ids, data centers, mutual contacts, join dates) and which of their values are kept out of sight.
-private func telepathAccountsController(context: AccountContext) -> ViewController {
-    return telepathSettingsPageController(context: context, page: { push in
+private func telepathAccountsController(context: AccountContext, focus: TelepathSettingsFocus? = nil) -> ViewController {
+    return telepathSettingsPageController(context: context, focus: focus, page: { push in
         var page = TelepathSettingsPage(title: { $0.settingsAccounts }, entries: { strings, _ in
             var b = TelepathSettingsBuilder()
             b.header(strings.accountsHeader)
-            b.add(id: b.id(1), .toggle(strings.accountsUnlimited, TelepathFlags.unlimitedAccounts, enabled: true))
-            b.add(id: b.id(2), .link(strings.accountsNotifications))
+            b.add(id: b.id(1), .toggle(strings.accountsUnlimited, TelepathFlags.unlimitedAccounts, enabled: true), deepLink: "accounts/unlimited-accounts")
+            b.add(id: b.id(2), .link(strings.accountsNotifications), deepLink: "accounts/notifications")
             b.add(id: b.id(3), .info(strings.accountsUnlimitedInfo))
 
             b.header(strings.settingsProfilesHeader)
             let showIds = TelepathSettings.showPeerIds
-            b.add(id: b.id(1), .toggle(strings.settingsShowIds, showIds, enabled: true))
+            b.add(id: b.id(1), .toggle(strings.settingsShowIds, showIds, enabled: true), deepLink: "accounts/show-ids")
             if showIds {
-                b.add(id: b.id(2), .toggle(strings.accountsShowDataCenter, TelepathFlags.showDataCenter, enabled: true))
+                b.add(id: b.id(2), .toggle(strings.accountsShowDataCenter, TelepathFlags.showDataCenter, enabled: true), deepLink: "accounts/show-data-center")
                 if TelepathFlags.showDataCenter {
-                    b.add(id: b.id(3), .toggle(strings.accountsDataCenterWithId, TelepathFlags.showDataCenterWithId, enabled: true))
+                    b.add(id: b.id(3), .toggle(strings.accountsDataCenterWithId, TelepathFlags.showDataCenterWithId, enabled: true), deepLink: "accounts/data-center-with-id")
                 }
             }
-            b.add(id: b.id(4), .toggle(strings.accountsMutualContact, TelepathFlags.showMutualContact, enabled: true))
+            b.add(id: b.id(4), .toggle(strings.accountsMutualContact, TelepathFlags.showMutualContact, enabled: true), deepLink: "accounts/mutual-contact")
             b.add(id: b.id(5), .info(strings.accountsProfileInfoInfo))
 
             b.header(strings.settingsGroupsHeader)
-            b.add(id: b.id(1), .toggle(strings.settingsJoinDates, TelepathSettings.showJoinDates, enabled: true))
+            b.add(id: b.id(1), .toggle(strings.settingsJoinDates, TelepathSettings.showJoinDates, enabled: true), deepLink: "accounts/join-dates")
             b.add(id: b.id(2), .info(strings.settingsJoinDatesInfo))
 
             // with ids not shown there is no id row to cover.
             b.header(strings.accountsMyProfileHeader)
-            b.add(id: telepathProfileCoveringRowId(.phone, own: true), .choice(strings.accountsHidePhone, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.phone, own: true), strings: strings)))
+            b.add(id: telepathProfileCoveringRowId(.phone, own: true), .choice(strings.accountsHidePhone, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.phone, own: true), strings: strings)), deepLink: "accounts/my-profile-hide-phone")
             if showIds {
-                b.add(id: telepathProfileCoveringRowId(.id, own: true), .choice(strings.accountsHideId, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.id, own: true), strings: strings)))
+                b.add(id: telepathProfileCoveringRowId(.id, own: true), .choice(strings.accountsHideId, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.id, own: true), strings: strings)), deepLink: "accounts/my-profile-hide-id")
             }
-            b.add(id: telepathProfileCoveringRowId(.usernames, own: true), .choice(strings.accountsHideUsernames, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.usernames, own: true), strings: strings)))
-            b.add(id: b.id(4), .toggle(strings.accountsHideBalance, TelepathFlags.hideMyProfileVisualBalance, enabled: true))
+            b.add(id: telepathProfileCoveringRowId(.usernames, own: true), .choice(strings.accountsHideUsernames, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.usernames, own: true), strings: strings)), deepLink: "accounts/my-profile-hide-usernames")
+            b.add(id: b.id(4), .toggle(strings.accountsHideBalance, TelepathFlags.hideMyProfileVisualBalance, enabled: true), deepLink: "accounts/my-profile-hide-balance")
             b.add(id: b.id(5), .info(strings.accountsMyProfileInfo))
 
             b.header(strings.accountsOtherProfilesHeader)
-            b.add(id: telepathProfileCoveringRowId(.phone, own: false), .choice(strings.accountsHidePhone, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.phone, own: false), strings: strings)))
+            b.add(id: telepathProfileCoveringRowId(.phone, own: false), .choice(strings.accountsHidePhone, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.phone, own: false), strings: strings)), deepLink: "accounts/other-profiles-hide-phone")
             if showIds {
-                b.add(id: telepathProfileCoveringRowId(.id, own: false), .choice(strings.accountsHideId, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.id, own: false), strings: strings)))
+                b.add(id: telepathProfileCoveringRowId(.id, own: false), .choice(strings.accountsHideId, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.id, own: false), strings: strings)), deepLink: "accounts/other-profiles-hide-id")
             }
-            b.add(id: telepathProfileCoveringRowId(.usernames, own: false), .choice(strings.accountsHideUsernames, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.usernames, own: false), strings: strings)))
-            b.add(id: b.id(4), .toggle(strings.accountsHideBalance, TelepathFlags.hideOtherProfilesVisualBalance, enabled: true))
+            b.add(id: telepathProfileCoveringRowId(.usernames, own: false), .choice(strings.accountsHideUsernames, telepathProfileCoveringTitle(TelepathFlags.profileCovering(.usernames, own: false), strings: strings)), deepLink: "accounts/other-profiles-hide-usernames")
+            b.add(id: b.id(4), .toggle(strings.accountsHideBalance, TelepathFlags.hideOtherProfilesVisualBalance, enabled: true), deepLink: "accounts/other-profiles-hide-balance")
             b.add(id: b.id(5), .info(strings.accountsOtherProfilesInfo))
             return b.entries
         }, toggle: { id, value in
@@ -445,13 +469,13 @@ private func telepathAccountsController(context: AccountContext) -> ViewControll
 
 // MARK: - Messages
 
-private func telepathMessagesController(context: AccountContext) -> ViewController {
-    return telepathSettingsPageController(context: context, page: { _ in
+private func telepathMessagesController(context: AccountContext, focus: TelepathSettingsFocus? = nil) -> ViewController {
+    return telepathSettingsPageController(context: context, focus: focus, page: { _ in
         return TelepathSettingsPage(title: { $0.settingsMessages }, entries: { strings, _ in
             var b = TelepathSettingsBuilder()
             b.header(strings.settingsMessagesHeader)
-            b.add(id: b.id(1), .toggle(strings.settingsMessageSeconds, TelepathSettings.showMessageSeconds, enabled: true))
-            b.add(id: b.id(2), .toggle(strings.settingsForwardDates, TelepathSettings.showForwardDates, enabled: true))
+            b.add(id: b.id(1), .toggle(strings.settingsMessageSeconds, TelepathSettings.showMessageSeconds, enabled: true), deepLink: "messages/seconds")
+            b.add(id: b.id(2), .toggle(strings.settingsForwardDates, TelepathSettings.showForwardDates, enabled: true), deepLink: "messages/forward-dates")
             b.add(id: b.id(3), .info(strings.settingsForwardDatesInfo))
             return b.entries
         }, toggle: { id, value in
@@ -479,10 +503,10 @@ private final class TelepathQuickReactionsPreviewState {
     var availableReactions: AvailableReactions?
 }
 
-private func telepathAppearanceController(context: AccountContext) -> ViewController {
+private func telepathAppearanceController(context: AccountContext, focus: TelepathSettingsFocus? = nil) -> ViewController {
     let accountManager = context.sharedContext.accountManager
     let quickReactionsState = TelepathQuickReactionsPreviewState()
-    return telepathSettingsPageController(context: context, page: { push in
+    return telepathSettingsPageController(context: context, focus: focus, page: { push in
         var page = TelepathSettingsPage(title: { $0.settingsAppearance }, entries: { strings, pageData in
             let callListSettings = pageData.callListSettings
             var b = TelepathSettingsBuilder()
@@ -490,20 +514,20 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             // a preview row comes first in its section with an id past the section's other rows (the list orders rows
             // by their place, not their id), so the ids of the rows after it stay as they were.
             b.header(strings.appearanceTabsHeader)
-            b.add(id: b.id(50), .tabsPreview(TelepathTabsPreviewState(showContactsTab: TelepathFlags.showContactsTab, showCallsTab: callListSettings.showTab, showNewsTab: TelepathFlags.showNewsTab, showTabNames: TelepathFlags.showTabNames, wideTabBar: TelepathFlags.wideTabBar, badgeChats: TelepathFlags.tabBarBadgeChats, badgeSettings: TelepathFlags.tabBarBadgeSettings)), place: 1)
-            b.add(id: b.id(1), .toggle(strings.appearanceShowContactsTab, TelepathFlags.showContactsTab, enabled: true))
-            b.add(id: b.id(2), .toggle(strings.appearanceShowCallsTab, callListSettings.showTab, enabled: true))
-            b.add(id: b.id(3), .toggle(strings.appearanceShowNewsTab, TelepathFlags.showNewsTab, enabled: true))
-            b.add(id: b.id(4), .toggle(strings.appearanceShowTabNames, TelepathFlags.showTabNames, enabled: true))
-            b.add(id: b.id(5), .toggle(strings.appearanceWideTabBar, TelepathFlags.wideTabBar, enabled: true))
+            b.add(id: b.id(50), .tabsPreview(TelepathTabsPreviewState(showContactsTab: TelepathFlags.showContactsTab, showCallsTab: callListSettings.showTab, showNewsTab: TelepathFlags.showNewsTab, showTabNames: TelepathFlags.showTabNames, wideTabBar: TelepathFlags.wideTabBar, badgeChats: TelepathFlags.tabBarBadgeChats, badgeSettings: TelepathFlags.tabBarBadgeSettings)), place: 1, deepLink: "appearance/tabs")
+            b.add(id: b.id(1), .toggle(strings.appearanceShowContactsTab, TelepathFlags.showContactsTab, enabled: true), deepLink: "appearance/show-contacts-tab")
+            b.add(id: b.id(2), .toggle(strings.appearanceShowCallsTab, callListSettings.showTab, enabled: true), deepLink: "appearance/show-calls-tab")
+            b.add(id: b.id(3), .toggle(strings.appearanceShowNewsTab, TelepathFlags.showNewsTab, enabled: true), deepLink: "appearance/show-news-tab")
+            b.add(id: b.id(4), .toggle(strings.appearanceShowTabNames, TelepathFlags.showTabNames, enabled: true), deepLink: "appearance/show-tab-names")
+            b.add(id: b.id(5), .toggle(strings.appearanceWideTabBar, TelepathFlags.wideTabBar, enabled: true), deepLink: "appearance/wide-tab-bar")
             // Telepath: which tabs show their badge.
-            b.add(id: b.id(6), .choice(strings.appearanceTabBarBadge, telepathTabBarBadgeTitle(strings: strings)))
+            b.add(id: b.id(6), .choice(strings.appearanceTabBarBadge, telepathTabBarBadgeTitle(strings: strings)), deepLink: "appearance/tab-badges")
 
             b.header(strings.appearanceFoldersHeader)
-            b.add(id: b.id(50), .foldersPreview(TelepathFoldersPreviewState(foldersAtBottom: TelepathFlags.foldersAtBottom, hideAllChats: TelepathFlags.hideAllChats, smallerSpacing: TelepathFlags.smallerFolderSpacing, allChatsTitle: TelepathFlags.allChatsTitle, folderBadge: TelepathFlags.folderBadge)), place: 1)
-            b.add(id: b.id(1), .toggle(strings.appearanceFoldersAtBottom, TelepathFlags.foldersAtBottom, enabled: true))
-            b.add(id: b.id(2), .toggle(strings.appearanceHideAllChats, TelepathFlags.hideAllChats, enabled: true))
-            b.add(id: b.id(3), .toggle(strings.appearanceSmallerSpacing, TelepathFlags.smallerFolderSpacing, enabled: true))
+            b.add(id: b.id(50), .foldersPreview(TelepathFoldersPreviewState(foldersAtBottom: TelepathFlags.foldersAtBottom, hideAllChats: TelepathFlags.hideAllChats, smallerSpacing: TelepathFlags.smallerFolderSpacing, allChatsTitle: TelepathFlags.allChatsTitle, folderBadge: TelepathFlags.folderBadge)), place: 1, deepLink: "appearance/folders")
+            b.add(id: b.id(1), .toggle(strings.appearanceFoldersAtBottom, TelepathFlags.foldersAtBottom, enabled: true), deepLink: "appearance/folders-at-bottom")
+            b.add(id: b.id(2), .toggle(strings.appearanceHideAllChats, TelepathFlags.hideAllChats, enabled: true), deepLink: "appearance/hide-all-chats")
+            b.add(id: b.id(3), .toggle(strings.appearanceSmallerSpacing, TelepathFlags.smallerFolderSpacing, enabled: true), deepLink: "appearance/smaller-folder-spacing")
             let allChatsTitle: String
             switch TelepathFlags.allChatsTitle {
             case .automatic:
@@ -513,19 +537,19 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             case .long:
                 allChatsTitle = strings.appearanceAllChatsTitleLong
             }
-            b.add(id: b.id(4), .choice(strings.appearanceAllChatsTitle, allChatsTitle))
-            b.add(id: b.id(5), .toggle(strings.appearanceOpenLastFolder, TelepathFlags.openLastFolder, enabled: true))
-            b.add(id: b.id(6), .toggle(strings.appearanceFolderBadge, TelepathFlags.folderBadge, enabled: true))
+            b.add(id: b.id(4), .choice(strings.appearanceAllChatsTitle, allChatsTitle), deepLink: "appearance/all-chats-title")
+            b.add(id: b.id(5), .toggle(strings.appearanceOpenLastFolder, TelepathFlags.openLastFolder, enabled: true), deepLink: "appearance/open-last-folder")
+            b.add(id: b.id(6), .toggle(strings.appearanceFolderBadge, TelepathFlags.folderBadge, enabled: true), deepLink: "appearance/folder-badge")
 
             // the switches below "hide reactions" have nothing to do while it is on; the preview
             // shows while the bar follows the chosen reactions (neither hidden nor telegram's own).
             b.header(strings.appearanceReactionsHeader)
             let hideReactions = TelepathFlags.hideReactions
-            b.add(id: b.id(1), .toggle(strings.appearanceHideReactions, hideReactions, enabled: true))
-            b.add(id: b.id(2), .toggle(strings.appearanceDoubleTapReactions, TelepathFlags.doubleTapReactions, enabled: !hideReactions))
-            b.add(id: b.id(3), .toggle(strings.appearanceTripleTapReactions, TelepathFlags.tripleTapReactions, enabled: !hideReactions))
+            b.add(id: b.id(1), .toggle(strings.appearanceHideReactions, hideReactions, enabled: true), deepLink: "appearance/hide-reactions")
+            b.add(id: b.id(2), .toggle(strings.appearanceDoubleTapReactions, TelepathFlags.doubleTapReactions, enabled: !hideReactions), deepLink: "appearance/double-tap-reactions")
+            b.add(id: b.id(3), .toggle(strings.appearanceTripleTapReactions, TelepathFlags.tripleTapReactions, enabled: !hideReactions), deepLink: "appearance/triple-tap-reactions")
             if !hideReactions && TelepathFlags.tripleTapReactions {
-                b.add(id: b.id(4), .choice(strings.appearanceTripleTapReaction, TelepathFlags.tripleTapReaction))
+                b.add(id: b.id(4), .choice(strings.appearanceTripleTapReaction, TelepathFlags.tripleTapReaction), deepLink: "appearance/triple-tap-reaction")
             }
             let availableReactionValues = pageData.availableReactions?.reactions.filter { $0.isEnabled }.map { $0.value } ?? []
             let quickReactions = Array(TelepathFlags.effectiveQuickReactions(available: availableReactionValues).prefix(TelepathFlags.quickReactionsVisibleCount))
@@ -533,40 +557,40 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             quickReactionsState.availableReactions = pageData.availableReactions
             let editsQuickReactions = !hideReactions && !TelepathFlags.hideSuggestedReactions && !TelepathFlags.serverSuggestedReactions && !quickReactions.isEmpty
             if editsQuickReactions {
-                b.add(id: b.id(5), .quickReactionsPreview(author: telepathQuickReactionsPreviewAuthor(accountPeer: pageData.accountPeer), reactions: quickReactions, availableReactions: pageData.availableReactions))
+                b.add(id: b.id(5), .quickReactionsPreview(author: telepathQuickReactionsPreviewAuthor(accountPeer: pageData.accountPeer), reactions: quickReactions, availableReactions: pageData.availableReactions), deepLink: "appearance/quick-reactions")
             }
-            b.add(id: b.id(6), .toggle(strings.appearanceHideSuggestedReactions, TelepathFlags.hideSuggestedReactions, enabled: !hideReactions))
+            b.add(id: b.id(6), .toggle(strings.appearanceHideSuggestedReactions, TelepathFlags.hideSuggestedReactions, enabled: !hideReactions), deepLink: "appearance/hide-suggested-reactions")
             if !hideReactions && !TelepathFlags.hideSuggestedReactions {
-                b.add(id: b.id(7), .toggle(strings.appearanceServerSuggestedReactions, TelepathFlags.serverSuggestedReactions, enabled: true))
+                b.add(id: b.id(7), .toggle(strings.appearanceServerSuggestedReactions, TelepathFlags.serverSuggestedReactions, enabled: true), deepLink: "appearance/server-suggested-reactions")
             }
             if editsQuickReactions {
                 b.add(id: b.id(8), .info(strings.appearanceQuickReactionsInfo))
             }
 
             b.header(strings.appearanceGalleryHeader)
-            b.add(id: b.id(1), .toggle(strings.appearanceGalleryCamera, TelepathFlags.galleryCamera, enabled: true))
-            b.add(id: b.id(2), .toggle(strings.appearanceGalleryCameraPreview, TelepathFlags.galleryCameraPreview, enabled: TelepathFlags.galleryCamera))
+            b.add(id: b.id(1), .toggle(strings.appearanceGalleryCamera, TelepathFlags.galleryCamera, enabled: true), deepLink: "appearance/gallery-camera")
+            b.add(id: b.id(2), .toggle(strings.appearanceGalleryCameraPreview, TelepathFlags.galleryCameraPreview, enabled: TelepathFlags.galleryCamera), deepLink: "appearance/gallery-camera-preview")
 
             b.header(strings.appearanceAdsHeader)
-            b.add(id: b.id(1), .toggle(strings.appearanceDisableAds, TelepathFlags.disableAds, enabled: true))
-            b.add(id: b.id(2), .toggle(strings.appearanceDisableProxySponsor, TelepathFlags.disableProxySponsor, enabled: true))
+            b.add(id: b.id(1), .toggle(strings.appearanceDisableAds, TelepathFlags.disableAds, enabled: true), deepLink: "appearance/disable-ads")
+            b.add(id: b.id(2), .toggle(strings.appearanceDisableProxySponsor, TelepathFlags.disableProxySponsor, enabled: true), deepLink: "appearance/disable-proxy-sponsor")
 
             b.header(strings.appearanceNamesHeader)
-            b.add(id: b.id(1), .toggle(strings.appearanceFixInvisibleName, TelepathFlags.fixInvisibleName, enabled: true))
+            b.add(id: b.id(1), .toggle(strings.appearanceFixInvisibleName, TelepathFlags.fixInvisibleName, enabled: true), deepLink: "appearance/fix-invisible-name")
 
             b.header(strings.appearanceOtherHeader)
-            b.add(id: b.id(1), .link(strings.appearanceStickersAndEmoji))
-            b.add(id: b.id(2), .toggle(strings.appearanceChatSnowfall, TelepathFlags.chatSnowfall, enabled: true))
-            b.add(id: b.id(3), .link(strings.appearanceChatsAndChannels))
+            b.add(id: b.id(1), .link(strings.appearanceStickersAndEmoji), deepLink: "appearance/stickers")
+            b.add(id: b.id(2), .toggle(strings.appearanceChatSnowfall, TelepathFlags.chatSnowfall, enabled: true), deepLink: "appearance/chat-snowfall")
+            b.add(id: b.id(3), .link(strings.appearanceChatsAndChannels), deepLink: "appearance/chats")
             // Telepath: which rows telegram's settings screen shows.
-            b.add(id: b.id(4), .link(strings.settingsMenu))
+            b.add(id: b.id(4), .link(strings.settingsMenu), deepLink: "appearance/settings-menu")
 
             // Last, so the sections above keep their row ids.
             b.header(strings.appearanceBadgesHeader)
-            b.add(id: b.id(1), .toggle(strings.appearanceShowBadges, TelepathFlags.showBadges, enabled: true))
-            b.add(id: b.id(2), .toggle(strings.appearanceBadgeParticles, TelepathFlags.badgeParticles, enabled: TelepathFlags.showBadges))
+            b.add(id: b.id(1), .toggle(strings.appearanceShowBadges, TelepathFlags.showBadges, enabled: true), deepLink: "appearance/show-badges")
+            b.add(id: b.id(2), .toggle(strings.appearanceBadgeParticles, TelepathFlags.badgeParticles, enabled: TelepathFlags.showBadges), deepLink: "appearance/badge-particles")
             // Telepath: how the account's own badges are arranged (`TelepathMyBadgesController.swift`).
-            b.add(id: b.id(3), .link(strings.myBadges))
+            b.add(id: b.id(3), .link(strings.myBadges), deepLink: "appearance/my-badges")
 
             return b.entries
         }, toggle: { id, value in
@@ -717,12 +741,12 @@ private func telepathQuickReactionsPreviewAuthor(accountPeer: EnginePeer?) -> Te
 
 // MARK: - Settings
 
-private func telepathAppSettingsController(context: AccountContext) -> ViewController {
-    return telepathSettingsPageController(context: context, page: { push in
+private func telepathAppSettingsController(context: AccountContext, focus: TelepathSettingsFocus? = nil) -> ViewController {
+    return telepathSettingsPageController(context: context, focus: focus, page: { push in
         var page = TelepathSettingsPage(title: { $0.settingsSettings }, entries: { strings, _ in
             var b = TelepathSettingsBuilder()
             b.header(strings.settingsProfiles.uppercased())
-            b.add(id: b.id(1), .link(strings.settingsProfiles))
+            b.add(id: b.id(1), .link(strings.settingsProfiles), deepLink: "settings/profiles")
             b.add(id: b.id(2), .info(strings.settingsProfilesInfo))
             b.header(strings.settingsLanguageHeader)
             let language: String
@@ -734,14 +758,14 @@ private func telepathAppSettingsController(context: AccountContext) -> ViewContr
             case .russian:
                 language = "Русский"
             }
-            b.add(id: b.id(1), .choice(strings.settingsMenuLanguage, language))
-            b.add(id: b.id(2), .toggle(strings.settingsLowercaseInterface, TelepathFlags.lowercaseInterface, enabled: true))
+            b.add(id: b.id(1), .choice(strings.settingsMenuLanguage, language), deepLink: "settings/menu-language")
+            b.add(id: b.id(2), .toggle(strings.settingsLowercaseInterface, TelepathFlags.lowercaseInterface, enabled: true), deepLink: "settings/lowercase-interface")
             b.add(id: b.id(3), .info(strings.settingsLowercaseInterfaceInfo))
-            b.add(id: b.id(4), .toggle(strings.settingsShowTouches, TelepathFlags.showTouches, enabled: true))
+            b.add(id: b.id(4), .toggle(strings.settingsShowTouches, TelepathFlags.showTouches, enabled: true), deepLink: "settings/show-touches")
             b.add(id: b.id(5), .info(strings.settingsShowTouchesInfo))
             b.header(strings.settingsDebugHeader)
-            b.add(id: b.id(1), .link(strings.settingsCrashLogs))
-            b.add(id: b.id(2), .action(strings.settingsReloadBadges))
+            b.add(id: b.id(1), .link(strings.settingsCrashLogs), deepLink: "settings/crash-logs")
+            b.add(id: b.id(2), .action(strings.settingsReloadBadges), deepLink: "settings/reload-badges")
             return b.entries
         }, toggle: { id, value in
             switch id {

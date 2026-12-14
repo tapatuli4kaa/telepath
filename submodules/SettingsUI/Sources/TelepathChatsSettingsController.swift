@@ -178,6 +178,36 @@ private enum TelepathChatsEntry: ItemListNodeEntry {
         }
     }
 
+    /// Telepath: the row's name in a tp://settings link.
+    var deepLink: String? {
+        switch self {
+        case .chatListHeader, .unlimitedPinnedChatsInfo, .channelsHeader, .pullToNextHeader:
+            return nil
+        case .swipeOptions:
+            return telepathRow(deepLink: "chats/swipe-options")
+        case .swipeToDelete:
+            return telepathRow(deepLink: "chats/swipe-to-delete")
+        case .compactChatList:
+            return telepathRow(deepLink: "chats/compact-chat-list")
+        case .unlimitedPinnedChats:
+            return telepathRow(deepLink: "chats/unlimited-pinned-chats")
+        case .disableWelcomeMessage:
+            return telepathRow(deepLink: "chats/disable-welcome-message")
+        case .disableJoinMessage:
+            return telepathRow(deepLink: "chats/disable-join-message")
+        case .disableSimilarChannels:
+            return telepathRow(deepLink: "chats/disable-similar-channels")
+        case .pullToNextChannel:
+            return telepathRow(deepLink: "chats/pull-to-next-channel")
+        case .pullToNextTopic:
+            return telepathRow(deepLink: "chats/pull-to-next-topic")
+        case .disableCustomBackground:
+            return telepathRow(deepLink: "chats/disable-custom-background")
+        case .avatarOnlineIndicator:
+            return telepathRow(deepLink: "chats/avatar-online-indicator")
+        }
+    }
+
     static func <(lhs: TelepathChatsEntry, rhs: TelepathChatsEntry) -> Bool {
         return lhs.stableId < rhs.stableId
     }
@@ -262,7 +292,8 @@ private func telepathChatsEntries(strings: TelepathStrings) -> [TelepathChatsEnt
     return entries
 }
 
-func telepathChatsSettingsController(context: AccountContext) -> ViewController {
+// Telepath: `focus`, a tp://settings link's row.
+func telepathChatsSettingsController(context: AccountContext, focus: TelepathSettingsFocus? = nil) -> ViewController {
     let version = ValuePromise<Int>(0, ignoreRepeated: false)
     let arguments = TelepathChatsArguments(updated: {
         version.set(0)
@@ -274,10 +305,13 @@ func telepathChatsSettingsController(context: AccountContext) -> ViewController 
     |> map { presentationData, _, _ -> (ItemListControllerState, (ItemListNodeState, TelepathChatsArguments)) in
         let strings = TelepathStrings(presentationData.strings)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.chatsTitle), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: telepathChatsEntries(strings: strings), style: .blocks, animateChanges: true)
+        let entries = telepathChatsEntries(strings: strings)
+        let scrollToItem = focus?.update(rows: entries.map { $0.deepLink })
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, initialScrollToItem: scrollToItem, animateChanges: true)
         return (controllerState, (listState, arguments))
     }
 
     let controller = ItemListController(context: context, state: signal)
+    focus?.install(in: controller, context: context)
     return controller
 }

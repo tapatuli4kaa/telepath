@@ -17,6 +17,8 @@ import UrlWhitelist
 import OpenUserGeneratedUrl
 import DebugSettingsUI
 import MessageWidget
+// Telepath: tp://settings links.
+import SettingsUI
 
 public struct ParsedSecureIdUrl {
     public let peerId: EnginePeer.Id
@@ -380,6 +382,12 @@ func openExternalUrlImpl(context: AccountContext, urlContext: OpenURLContext, ur
 }
 
 private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURLContext, url: String, forceExternal: Bool, presentationData: PresentationData, navigationController: NavigationController?, dismissInput: @escaping () -> Void) {
+    // Telepath: tp://settings links open telepath's settings, from a chat or from outside the app alike.
+    if let link = TelepathSettingsDeepLink.parse(url) {
+        dismissInput()
+        telepathOpenSettingsDeepLink(context: context, link: link, navigationController: navigationController)
+        return
+    }
     if forceExternal || url.lowercased().hasPrefix("tel:") || url.lowercased().hasPrefix("calshow:") {
         if url.lowercased().hasPrefix("tel:+888") {
             context.sharedContext.presentGlobalController(textAlertController(context: context, title: nil, text: presentationData.strings.Conversation_CantPhoneCallAnonymousNumberError, actions: [
