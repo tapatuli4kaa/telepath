@@ -48,6 +48,9 @@ public final class TelepathBadgeStore {
         var badges: [TelepathBadge]
         var expires: Double
         var fetched: Double
+        // when the request was sent, so that an answer can be told from an edit of the account's own badges
+        // saved meanwhile (`TelepathOwnBadgeArrangementStorage.arranged`); nil in answers cached before it.
+        var asked: Double?
     }
 
     private struct Payload: Decodable {
@@ -71,6 +74,9 @@ public final class TelepathBadgeStore {
     private let lock = NSLock()
     private var entries: [Int64: Entry] = [:]
     private var pending = Set<Int64>()
+    // ids asked for again while a request about them was on its way: its answer may predate what made them ask (a save
+    // of the account's own arrangement), so another request follows it.
+    private var requestAgain = Set<Int64>()
     // internal: this device's copy of the account's own arrangement (`TelepathBadgeArrangement.swift`) announces through it too.
     let updatedPipe = ValuePipe<Int64>()
     private let cacheUrl: URL?
@@ -128,13 +134,16 @@ public final class TelepathBadgeStore {
         guard let badges = self.serverBadges(userId: userId) else {
             return nil
         }
-        return TelepathOwnBadgeArrangementStorage.shared.arranged(badges: badges, userId: userId)
+        self.lock.lock()
+        let asked = self.entries[userId].map { $0.asked ?? $0.fetched }
+        self.lock.unlock()
+        return TelepathOwnBadgeArrangementStorage.shared.arranged(badges: badges, asked: asked, userId: userId)
     }
 
     /// Asks the server about `userId` again now, keeping what is shown until the answer comes (through `updated` when it
     /// differs): after the account's own arrangement was saved.
     public func reload(userId: Int64) {
-        self.request(userId: userId)
+        self.request(userId: userId, force: true)
     }
 
     /// The badges known for `userId` as the server sent them, before any arrangement; nil until they have been asked for.
@@ -169,23 +178,30 @@ public final class TelepathBadgeStore {
             try? FileManager.default.removeItem(at: cacheUrl)
         }
         for userId in userIds {
-            self.request(userId: userId)
+            self.request(userId: userId, force: true)
         }
     }
 
-    private func request(userId: Int64) {
+    /// asks the server about `userId` unless a request is already on its way; `force` asks again after that one when
+    /// there is, since its answer may be older than the reason for asking.
+    private func request(userId: Int64, force: Bool = false) {
         self.lock.lock()
         if self.pending.contains(userId) {
+            if force {
+                self.requestAgain.insert(userId)
+            }
             self.lock.unlock()
             return
         }
         self.pending.insert(userId)
         self.lock.unlock()
+        let asked = Date().timeIntervalSince1970
 
         let key = TelepathBadgeStore.lookupKey(userId: userId)
         guard let request = TelepathServerClient.request(path: TelepathBadgeStore.lookupPath + key, method: "GET") else {
             self.lock.lock()
             self.pending.remove(userId)
+            self.requestAgain.remove(userId)
             self.lock.unlock()
             return
         }
@@ -201,10 +217,15 @@ public final class TelepathBadgeStore {
             }
             self.lock.lock()
             self.pending.remove(userId)
+            let again = self.requestAgain.remove(userId) != nil
             var changed = false
+            // a failed request (no answer, an error status, an answer that does not verify) keeps what is known.
             if let badges {
-                changed = self.entries[userId]?.badges != badges
-                self.entries[userId] = Entry(badges: badges, expires: expires, fetched: Date().timeIntervalSince1970)
+                let previous = self.entries[userId]
+                // the account's own badges are shown from its own answer while that is newer than the lookup
+                // (`TelepathOwnBadgeArrangementStorage.arranged`), so for it a newer lookup is a change too.
+                changed = previous?.badges != badges || TelepathOwnBadgeArrangementStorage.shared.granted(userId: userId) != nil
+                self.entries[userId] = Entry(badges: badges, expires: expires, fetched: Date().timeIntervalSince1970, asked: asked)
             }
             let snapshot = self.entries
             self.lock.unlock()
@@ -215,6 +236,9 @@ public final class TelepathBadgeStore {
                 Queue.mainQueue().async {
                     self.updatedPipe.putNext(userId)
                 }
+            }
+            if again {
+                self.request(userId: userId)
             }
         })
         task.resume()

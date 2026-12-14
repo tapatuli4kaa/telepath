@@ -544,6 +544,8 @@ private final class AnimationCacheItemAccessor {
     
     private var currentYUVASurface: ImageYUVA420?
     private var currentCoefficients: DctCoefficientsYUVA420?
+    // Telepath: the last keyframe's coefficients are not in currentCoefficients yet (made by the next delta frame).
+    private var currentCoefficientsArePending: Bool = false
     private let currentDctData: DctData
     private var sharedDctCoefficients: DctCoefficientsYUVA420?
     private var deltaCoefficients: DctCoefficientsYUVA420?
@@ -668,8 +670,16 @@ private final class AnimationCacheItemAccessor {
             switch frameType {
             case 1:
                 dctCoefficients.idct8x8(dctData: self.currentDctData, target: yuvaSurface)
-                yuvaSurface.toCoefficients(target: currentCoefficients)
+                // Telepath: a keyframe's coefficients are only needed by a delta frame after it, and big animations
+                // are cached keyframes only (keyframeOnly), so they are made when that delta frame comes.
+                self.currentCoefficientsArePending = true
             default:
+                if self.currentCoefficientsArePending {
+                    self.currentCoefficientsArePending = false
+                    if let previousFrame = self.currentFrame, previousFrame.yuva.yPlane.width == currentCoefficients.yPlane.width, previousFrame.yuva.yPlane.height == currentCoefficients.yPlane.height {
+                        previousFrame.yuva.toCoefficients(target: currentCoefficients)
+                    }
+                }
                 dctCoefficients.idct4x4Add(dctData: self.currentDctData, target: currentCoefficients)
                 //currentCoefficients.add(other: deltaCoefficients)
                 

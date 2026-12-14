@@ -429,8 +429,15 @@ private final class ItemAnimationContext {
         }
     }
 
-    static let queue0 = Queue(name: "ItemAnimationContext-0", qos: .default)
-    static let queue1 = Queue(name: "ItemAnimationContext-1", qos: .default)
+    // Telepath: frames are decoded on up to four queues instead of two, at the priority of what is on screen. two
+    // queues at the default priority could not decode 20-odd big animations (a profile's gifts) inside a 60 hz frame,
+    // and a tick that finds an item's frame still loading is lost, so each of them played at about 30 fps.
+    static let decodeQueues: [Queue] = {
+        let count = max(2, min(4, ProcessInfo.processInfo.activeProcessorCount - 2))
+        return (0 ..< count).map { index in
+            return Queue(name: "ItemAnimationContext-\(index)", qos: .userInitiated)
+        }
+    }()
 
     private let useYuvA: Bool
 
@@ -637,7 +644,10 @@ private final class ItemAnimationContext {
                     if let currentFrame = currentFrame {
                         strongSelf.currentFrame = currentFrame.frame
                         for target in strongSelf.targets.copyItems() {
-                            if let target = target.value {
+                            // Telepath: only copies that play get the frame: a visible copy keeps a shared animation
+                            // running while copies scrolled away stay registered. one that starts playing again is
+                            // given the current frame (updateStateCallbacks in GroupContext.add).
+                            if let target = target.value, target.shouldBeAnimating {
                                 if let image = currentFrame.frame.contentsAsImage {
                                     target.transitionToContents(image.cgImage!, didLoop: currentFrame.didLoop)
                                 } else if let pixelBuffer = currentFrame.frame.contentsAsCVPixelBuffer {
@@ -733,11 +743,16 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                 }
             }
 
-            let updateStateIndex = target.updateStateCallbacks.add { [weak itemContext] in
+            let updateStateIndex = target.updateStateCallbacks.add { [weak itemContext, weak target] in
                 guard let itemContext = itemContext else {
                     return
                 }
-                itemContext.updateIsPlaying()
+                // Telepath: a copy that starts playing catches up with the frame the others are on.
+                if let target, target.shouldBeAnimating {
+                    itemContext.updateAddedTarget(target: target)
+                } else {
+                    itemContext.updateIsPlaying()
+                }
             }
 
             return ActionDisposable { [weak self, weak itemContext, weak target] in
@@ -1078,41 +1093,30 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
         }
 
         if !tasks.isEmpty {
-            let tasks0 = tasks.filter { $0.queueAffinity % 2 == 0 }
-            let tasks1 = tasks.filter { $0.queueAffinity % 2 == 1 }
-            let allTasks = [tasks0, tasks1]
+            // Telepath: the tasks are dealt evenly over the decode queues, and each queue hands its frames to the main
+            // queue as soon as it is done. split by the items' affinity (fixed when an item is added) the queues could
+            // be far from even once items came and went, and all frames waited for the slowest queue. an item has at
+            // most one frame loading at a time (loadingFrameTaskId), so it never runs on two queues at once.
+            let queues = ItemAnimationContext.decodeQueues
+            let bucketCount = min(queues.count, tasks.count)
+            var buckets: [[LoadFrameGroupTask]] = Array(repeating: [], count: bucketCount)
+            for i in 0 ..< tasks.count {
+                buckets[i % bucketCount].append(tasks[i])
+            }
 
-            let taskCompletions = Atomic<[Int: [() -> Void]]>(value: [:])
-            let queues: [Queue] = [ItemAnimationContext.queue0, ItemAnimationContext.queue1]
-
-            for i in 0 ..< 2 {
-                let partTasks = allTasks[i]
-                let id = i
+            for i in 0 ..< bucketCount {
+                let partTasks = buckets[i]
                 queues[i].async {
                     var completions: [() -> Void] = []
+                    completions.reserveCapacity(partTasks.count)
                     for task in partTasks {
-                        let complete = task.task()
-                        completions.append(complete)
+                        completions.append(task.task())
                     }
 
-                    var complete = false
-                    let _ = taskCompletions.modify { current in
-                        var current = current
-                        current[id] = completions
-                        if current.count == 2 {
-                            complete = true
-                        }
-                        return current
-                    }
-
-                    if complete {
-                        Queue.mainQueue().async {
-                            let allCompletions = taskCompletions.with { $0 }
-                            for (_, fs) in allCompletions {
-                                for f in fs {
-                                    f()
-                                }
-                            }
+                    let loadedCompletions = completions
+                    Queue.mainQueue().async {
+                        for f in loadedCompletions {
+                            f()
                         }
                     }
                 }

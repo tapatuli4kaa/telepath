@@ -142,8 +142,13 @@ extension ProfileSnapshot {
             }
         }
 
+        // Telepath: a phone or usernames kept out of sight in full (telepath ▸ accounts) leave their rows out; a spoiler or
+        // the screen capture covering is the page's (`ProfileScreenComponent.infoRows`).
+        let telepathIsOwnPeer = user.id == context.account.peerId
+        let telepathHidesPhone = TelepathFlags.profileCovering(.phone, own: telepathIsOwnPeer).full
+        let telepathHidesUsernames = TelepathFlags.profileCovering(.usernames, own: telepathIsOwnPeer).full
         var usernames: ProfileUsernames?
-        if let mainUsername = user.addressName {
+        if let mainUsername = user.addressName, !telepathHidesUsernames {
             let additional = user.usernames.filter { $0.isActive && $0.username != mainUsername }.map { $0.username }
             usernames = ProfileUsernames(main: mainUsername, additional: additional)
         }
@@ -181,7 +186,7 @@ extension ProfileSnapshot {
             isFake: user.isFake,
             isScam: user.isScam,
             isBlocked: cachedUserData?.isBlocked ?? false,
-            phone: user.phone.flatMap { $0.isEmpty ? nil : formatPhoneNumber(context: context, number: $0) },
+            phone: telepathHidesPhone ? nil : user.phone.flatMap { $0.isEmpty ? nil : formatPhoneNumber(context: context, number: $0) }, // Telepath
             usernames: usernames,
             birthday: birthday,
             about: cachedUserData?.about,

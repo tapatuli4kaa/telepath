@@ -147,6 +147,10 @@ private final class TelepathMyBadgesPreviewItemNode: ListViewItemNode {
     private var dragDidMove = false
     private var holdTimer: SwiftSignalKit.Timer?
     private let hapticFeedback = HapticFeedback()
+    // the latest edit made here, until the item carrying it arrives: a second edit right after the first starts from it,
+    // not from the item before it (which put the first one back). and what the chips are laid out for now.
+    private var localArrangement: TelepathOwnBadgeArrangement?
+    private var laidOutArrangement: TelepathOwnBadgeArrangement?
 
     init() {
         self.backgroundNode = ASDisplayNode()
@@ -250,6 +254,7 @@ private final class TelepathMyBadgesPreviewItemNode: ListViewItemNode {
     private func applyLayout(arrangement: TelepathOwnBadgeArrangement, animated: Bool) {
         let layout = self.computeLayout(arrangement: arrangement, excluding: nil)
         let hiddenShown = arrangement.hidden.filter({ $0 != self.draggedId })
+        self.laidOutArrangement = arrangement
         let apply = {
             for (id, center) in layout.centers {
                 if id == self.draggedId {
@@ -302,6 +307,7 @@ private final class TelepathMyBadgesPreviewItemNode: ListViewItemNode {
                     chipView.removeFromSuperview()
                     self.chipViews[id] = nil
                 }
+                var addedChip = false
                 for id in allIds {
                     let chipView: TelepathMyBadgeChipView
                     if let current = self.chipViews[id] {
@@ -310,6 +316,7 @@ private final class TelepathMyBadgesPreviewItemNode: ListViewItemNode {
                         chipView = TelepathMyBadgeChipView(fileId: id)
                         self.chipViews[id] = chipView
                         self.chipsContainerView.addSubview(chipView)
+                        addedChip = true
                     }
                     chipView.update(context: item.context, theme: theme)
                 }
@@ -322,10 +329,13 @@ private final class TelepathMyBadgesPreviewItemNode: ListViewItemNode {
                 let placeholderSize = self.shelfPlaceholderNode.updateLayout(CGSize(width: max(0.0, contentLayout.shelfFrame.width - 20.0), height: 20.0))
                 self.shelfPlaceholderNode.frame = CGRect(origin: CGPoint(x: floor((contentLayout.shelfFrame.width - placeholderSize.width) / 2.0), y: floor((contentLayout.shelfFrame.height - placeholderSize.height) / 2.0)), size: placeholderSize)
 
-                // a drag in progress keeps its own arrangement until it ends; the item's comes back then.
+                // a drag in progress keeps its own arrangement until it ends; the item's comes back then. an arrangement
+                // other than the one on screen (the server's answer differing from the edit) moves the chips there.
+                self.localArrangement = nil
                 if self.draggedId == nil {
                     self.workingArrangement = nil
-                    self.applyLayout(arrangement: item.arrangement, animated: false)
+                    let animated = !addedChip && self.laidOutArrangement != nil && self.laidOutArrangement != item.arrangement
+                    self.applyLayout(arrangement: item.arrangement, animated: animated)
                 }
 
                 if self.topStripeNode.supernode == nil {
@@ -415,7 +425,8 @@ private final class TelepathMyBadgesPreviewItemNode: ListViewItemNode {
         guard let item = self.item else {
             return
         }
-        let final = arrangement ?? item.arrangement
+        let base = self.localArrangement ?? item.arrangement
+        let final = arrangement ?? base
         self.workingArrangement = nil
         if let draggedId, let chipView = self.chipViews[draggedId] {
             let layout = self.computeLayout(arrangement: final, excluding: nil)
@@ -429,8 +440,9 @@ private final class TelepathMyBadgesPreviewItemNode: ListViewItemNode {
             }, completion: nil)
         }
         self.applyLayout(arrangement: final, animated: true)
-        if let arrangement, arrangement != item.arrangement {
+        if let arrangement, arrangement != base {
             // the saved arrangement comes back as a fresh item laid out the same; the animation above bridges the two.
+            self.localArrangement = arrangement
             item.update(arrangement)
         }
     }
@@ -439,11 +451,15 @@ private final class TelepathMyBadgesPreviewItemNode: ListViewItemNode {
         let location = recognizer.location(in: self.view)
         switch recognizer.state {
         case .began:
-            guard let item = self.item, let id = self.chipId(at: location, in: item.arrangement.left + item.arrangement.right), let chipView = self.chipViews[id] else {
+            guard let item = self.item else {
+                return
+            }
+            let base = self.localArrangement ?? item.arrangement
+            guard let id = self.chipId(at: location, in: base.left + base.right), let chipView = self.chipViews[id] else {
                 return
             }
             self.draggedId = id
-            self.workingArrangement = item.arrangement
+            self.workingArrangement = base
             self.dragStartLocation = location
             self.dragDidMove = false
             self.chipsContainerView.bringSubviewToFront(chipView)
@@ -477,7 +493,7 @@ private final class TelepathMyBadgesPreviewItemNode: ListViewItemNode {
                 }
             }
             chipView.center = location
-            let target = self.dropTarget(location: location, id: draggedId, base: item.arrangement)
+            let target = self.dropTarget(location: location, id: draggedId, base: self.localArrangement ?? item.arrangement)
             if target != self.workingArrangement {
                 self.workingArrangement = target
                 self.hapticFeedback.tap()
@@ -504,13 +520,15 @@ private final class TelepathMyBadgesPreviewItemNode: ListViewItemNode {
         }
         let location = recognizer.location(in: self.view)
         // a hidden badge comes back at the end of the row, after the name.
-        guard let id = self.chipId(at: location, in: item.arrangement.hidden) else {
+        let base = self.localArrangement ?? item.arrangement
+        guard let id = self.chipId(at: location, in: base.hidden) else {
             return
         }
-        var arrangement = TelepathMyBadgesPreviewItemNode.removing(id, from: item.arrangement)
+        var arrangement = TelepathMyBadgesPreviewItemNode.removing(id, from: base)
         arrangement.right.append(id)
         self.hapticFeedback.tap()
         self.applyLayout(arrangement: arrangement, animated: true)
+        self.localArrangement = arrangement
         item.update(arrangement)
     }
 }
@@ -583,6 +601,7 @@ private final class TelepathMyBadgesArguments {
 }
 
 private enum TelepathMyBadgesError: Equatable {
+    case loadFailed
     case saveFailed
     case otherDevice
 }
@@ -599,9 +618,14 @@ private struct TelepathMyBadgesState: Equatable {
     var error: TelepathMyBadgesError?
 }
 
-/// what the page's callbacks share: the latest save, so an older answer does not replace a newer edit.
+/// what the page's callbacks share (on the main queue). saves go one at a time, in order: the server keeps whichever
+/// reaches it last, so two on their way at once could land the wrong way round. an edit made while one is on its way
+/// waits for it, and only the latest such edit goes. `edits` counts the edits, so that a load asked before one does not
+/// put the page back to what the server had then.
 private final class TelepathMyBadgesSession {
-    var saveIndex = 0
+    var isSaving = false
+    var queued: TelepathOwnBadgeArrangement?
+    var edits = 0
 }
 
 /// `arrangement` with the granted badges it does not name yet at the end of their sides.
@@ -640,13 +664,21 @@ private func telepathMyBadgesEntries(strings: TelepathStrings, state: TelepathMy
     var info = strings.myBadgesInfo
     if let error = state.error {
         switch error {
+        case .loadFailed:
+            info = strings.myBadgesLoadFailed + "\n\n" + info
         case .saveFailed:
             info = strings.myBadgesSaveFailed + "\n\n" + info
         case .otherDevice:
             info = strings.myBadgesOtherDevice + "\n\n" + info
         }
+    } else if state.loadFailed {
+        info = strings.myBadgesLoadFailed + "\n\n" + info
     }
     entries.append(TelepathMyBadgesEntry(id: 102, sectionId: 1, row: .info(info)))
+    // the badges as this device knows them stay on the page when the server could not be asked; it can be asked again.
+    if state.loadFailed {
+        entries.append(TelepathMyBadgesEntry(id: 103, sectionId: 1, row: .action(strings.myBadgesRetry, enabled: !state.isLoading)))
+    }
 
     // the choice of description, among the shown badges that have a title; only when there is a choice.
     var titled: [(fileId: Int64, title: String)] = []
@@ -669,12 +701,16 @@ private func telepathMyBadgesEntries(strings: TelepathStrings, state: TelepathMy
 func telepathMyBadgesController(context: AccountContext) -> ViewController {
     let ownUserId = context.account.peerId.id._internalGetInt64Value()
     var initialState = TelepathMyBadgesState()
-    // until the server answers, the badges as this device knows them, from its copy or the signed answer.
-    if let known = TelepathBadgeStore.shared.serverBadges(userId: ownUserId) {
+    // until the server answers, the badges as this device knows them: every granted one from the server's last answer
+    // about them (hidden ones included), else the signed lookup's; laid out by this device's copy of the arrangement.
+    let initialCopy = TelepathBadgeStore.shared.ownArrangement(userId: ownUserId)
+    let lookupBadges = TelepathBadgeStore.shared.serverBadges(userId: ownUserId)
+    if let known = TelepathBadgeStore.shared.ownGrantedBadges(userId: ownUserId) ?? lookupBadges {
         initialState.granted = known
-        let copy = TelepathBadgeStore.shared.ownArrangement(userId: ownUserId) ?? TelepathOwnBadgeArrangement(badges: known)
+        let copy = initialCopy ?? TelepathOwnBadgeArrangement(badges: known)
         initialState.shownArrangement = telepathMyBadgesMerged(copy, granted: known)
     }
+    let initialShownArrangement = initialState.shownArrangement
     let statePromise = ValuePromise(initialState, ignoreRepeated: true)
     let stateValue = Atomic(value: initialState)
     let updateState: ((TelepathMyBadgesState) -> TelepathMyBadgesState) -> Void = { f in
@@ -683,6 +719,7 @@ func telepathMyBadgesController(context: AccountContext) -> ViewController {
     let session = TelepathMyBadgesSession()
 
     let load: () -> Void = {
+        let edits = session.edits
         updateState { state in
             var state = state
             state.isLoading = true
@@ -694,16 +731,24 @@ func telepathMyBadgesController(context: AccountContext) -> ViewController {
                 switch result {
                 case let .success(arrangement, granted):
                     let merged = telepathMyBadgesMerged(arrangement, granted: granted)
+                    // an edit made since the load was asked is newer than this answer: its own save's answer replaces it.
+                    let isCurrent = edits == session.edits && !session.isSaving
                     updateState { state in
                         var state = state
                         state.isLoading = false
-                        state.error = nil
                         state.granted = granted
                         state.serverArrangement = merged
-                        state.shownArrangement = merged
+                        if isCurrent {
+                            state.error = nil
+                            state.shownArrangement = merged
+                        } else if state.error == .loadFailed || state.error == .otherDevice {
+                            state.error = nil
+                        }
                         return state
                     }
-                    TelepathBadgeStore.shared.setOwnArrangement(merged, userId: ownUserId)
+                    if isCurrent {
+                        TelepathBadgeStore.shared.setOwnArrangement(merged, userId: ownUserId)
+                    }
                 case .failed, .otherDevice:
                     let isOtherDevice: Bool
                     if case .otherDevice = result {
@@ -715,9 +760,9 @@ func telepathMyBadgesController(context: AccountContext) -> ViewController {
                         var state = state
                         state.isLoading = false
                         state.loadFailed = true
-                        // without the server's state there is nothing to edit: the page shows the error and a retry.
-                        state.shownArrangement = nil
-                        state.error = isOtherDevice ? .otherDevice : nil
+                        // the badges already on the page stay (emptying it took every badge off the page mid-edit);
+                        // without any, the page shows the error and a retry.
+                        state.error = isOtherDevice ? .otherDevice : .loadFailed
                         return state
                     }
                 }
@@ -725,9 +770,66 @@ func telepathMyBadgesController(context: AccountContext) -> ViewController {
         })
     }
 
+    // one save on its way at a time (`TelepathMyBadgesSession`); called on the main queue.
+    func send(_ arrangement: TelepathOwnBadgeArrangement) {
+        session.isSaving = true
+        TelepathOwnBadges.shared.save(account: context.account, arrangement, completion: { result in
+            Queue.mainQueue().async {
+                session.isSaving = false
+                let queued = session.queued
+                session.queued = nil
+                switch result {
+                case let .success(saved, granted):
+                    let merged = telepathMyBadgesMerged(saved, granted: granted)
+                    updateState { state in
+                        var state = state
+                        state.serverArrangement = merged
+                        state.granted = granted
+                        state.loadFailed = false
+                        // a newer edit waiting to go stays on the page; its own answer comes next.
+                        if queued == nil {
+                            state.shownArrangement = merged
+                            state.error = nil
+                        }
+                        return state
+                    }
+                    if queued == nil {
+                        TelepathBadgeStore.shared.setOwnArrangement(merged, userId: ownUserId)
+                        // the signed answers now carry the arrangement: ask for them again (after any lookup already
+                        // on its way, whose answer may predate the save).
+                        TelepathBadgeStore.shared.reload(userId: ownUserId)
+                    }
+                case .failed, .otherDevice:
+                    if queued == nil {
+                        let error: TelepathMyBadgesError
+                        if case .otherDevice = result {
+                            error = .otherDevice
+                        } else {
+                            error = .saveFailed
+                        }
+                        // back to what the server is known to keep, else to what the page opened with; never to nothing
+                        // (a failure before the server's first answer used to empty the page and the profile's badges).
+                        let serverArrangement = stateValue.with { $0.serverArrangement }
+                        updateState { state in
+                            var state = state
+                            if let fallback = serverArrangement ?? initialShownArrangement {
+                                state.shownArrangement = fallback
+                            }
+                            state.error = error
+                            return state
+                        }
+                        TelepathBadgeStore.shared.setOwnArrangement(serverArrangement ?? initialCopy, userId: ownUserId)
+                    }
+                }
+                if let queued {
+                    send(queued)
+                }
+            }
+        })
+    }
+
     let save: (TelepathOwnBadgeArrangement) -> Void = { arrangement in
-        session.saveIndex += 1
-        let index = session.saveIndex
+        session.edits += 1
         updateState { state in
             var state = state
             state.shownArrangement = arrangement
@@ -736,46 +838,11 @@ func telepathMyBadgesController(context: AccountContext) -> ViewController {
         }
         // shown at once everywhere this account's badges are drawn, before the server answers.
         TelepathBadgeStore.shared.setOwnArrangement(arrangement, userId: ownUserId)
-        TelepathOwnBadges.shared.save(account: context.account, arrangement, completion: { result in
-            Queue.mainQueue().async {
-                switch result {
-                case let .success(saved, granted):
-                    let merged = telepathMyBadgesMerged(saved, granted: granted)
-                    updateState { state in
-                        var state = state
-                        state.serverArrangement = merged
-                        state.granted = granted
-                        if index == session.saveIndex {
-                            state.shownArrangement = merged
-                        }
-                        return state
-                    }
-                    if index == session.saveIndex {
-                        TelepathBadgeStore.shared.setOwnArrangement(merged, userId: ownUserId)
-                    }
-                    // the signed answers now carry the arrangement: ask for them again.
-                    TelepathBadgeStore.shared.reload(userId: ownUserId)
-                case .failed, .otherDevice:
-                    if index != session.saveIndex {
-                        return
-                    }
-                    let error: TelepathMyBadgesError
-                    if case .otherDevice = result {
-                        error = .otherDevice
-                    } else {
-                        error = .saveFailed
-                    }
-                    let serverArrangement = stateValue.with { $0.serverArrangement }
-                    updateState { state in
-                        var state = state
-                        state.shownArrangement = serverArrangement
-                        state.error = error
-                        return state
-                    }
-                    TelepathBadgeStore.shared.setOwnArrangement(serverArrangement, userId: ownUserId)
-                }
-            }
-        })
+        if session.isSaving {
+            session.queued = arrangement
+        } else {
+            send(arrangement)
+        }
     }
 
     let arguments = TelepathMyBadgesArguments(context: context, retry: {

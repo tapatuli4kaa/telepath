@@ -11,17 +11,17 @@ import AccountContext
 import UndoUI
 import QuickReactionSetupController
 
-// Telepath's settings: a main page with the feature groups, with icons. Every page is a
-// list of plain rows (`TelepathSettingsRow`) built from the current values; a row's id says what it does.
+// Telepath's settings: a main page with the feature groups. Every page is a list of plain rows
+// (`TelepathSettingsRow`) built from the current values; a row's id says what it does. rows have no icons.
 
 private enum TelepathSettingsRow: Equatable {
     case header(String)
     case toggle(String, Bool, enabled: Bool)
-    /// A value picked by tapping through the options.
+    /// A value picked from a menu of the options (`TelepathSettingsPage.menu`), anchored to the row.
     case choice(String, String)
     case link(String)
-    // Telepath: a link with an icon of the app's bundle (`telepathMenuIcon`) and a value on its right.
-    case iconLink(String, icon: String, label: String)
+    // Telepath: a link with a value on its right.
+    case labelLink(String, label: String)
     /// Telepath: a button that does something at once, in the accent colour.
     case action(String)
     case info(String)
@@ -36,8 +36,9 @@ private struct TelepathSettingsEntry: ItemListNodeEntry {
     let id: Int32
     let sectionId: Int32
     let row: TelepathSettingsRow
-    /// the row's place on its page. the list keeps rows in this order, not the id's, so a row can come first in its
-    /// section (a preview) without renumbering the rows after it.
+    /// the row's place on its page (`TelepathSettingsBuilder.add`). the list keeps rows in this order, not the id's, so
+    /// a row can come first in its section (a preview) without renumbering the rows after it. a row keeps its place
+    /// whatever rows show around it, which the list's animated diff needs.
     let order: Int32
 
     var section: ItemListSectionId {
@@ -63,15 +64,16 @@ private struct TelepathSettingsEntry: ItemListNodeEntry {
                 arguments.toggle(id, value)
             })
         case let .choice(title, value):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: value, sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
+            // Telepath: tagged, so the options' menu finds the row to hang from.
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: value, sectionId: self.section, style: .blocks, action: {
                 arguments.select(id)
-            })
+            }, tag: TelepathSettingsRowTag(id: id))
         case let .link(title):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: {
                 arguments.select(id)
             })
-        case let .iconLink(title, icon, label):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: telepathMenuIcon(icon, theme: presentationData.theme), title: title, label: label, sectionId: self.section, style: .blocks, action: {
+        case let .labelLink(title, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 arguments.select(id)
             })
         case let .action(title):
@@ -88,12 +90,24 @@ private struct TelepathSettingsEntry: ItemListNodeEntry {
         case let .quickReactionsPreview(author, reactions, availableReactions):
             let fullPresentationData = arguments.context.sharedContext.currentPresentationData.with { $0 }
             let strings = TelepathStrings(presentationData.strings)
-            return TelepathQuickReactionsPreviewItem(context: arguments.context, presentationData: fullPresentationData, systemStyle: .glass, author: author, chatTitle: "telepath", messageText: strings.appearanceQuickReactionsPreviewText, reactions: reactions, availableReactions: availableReactions, selectReaction: { index, sourceView in
+            return TelepathQuickReactionsPreviewItem(context: arguments.context, presentationData: fullPresentationData, systemStyle: .glass, author: author, chatTitle: "telepath", messageText: strings.appearanceQuickReactionsPreviewMessage, reactions: reactions, availableReactions: availableReactions, selectReaction: { index, sourceView in
                 arguments.selectQuickReaction(index, sourceView)
             }, moveReaction: { fromIndex, toIndex in
                 arguments.moveQuickReaction(fromIndex, toIndex)
             }, sectionId: self.section)
         }
+    }
+}
+
+/// Telepath: finds a choice row's node, for the menu of its options.
+private struct TelepathSettingsRowTag: ItemListItemTag {
+    let id: Int32
+
+    func isEqual(to other: ItemListItemTag) -> Bool {
+        if let other = other as? TelepathSettingsRowTag {
+            return self.id == other.id
+        }
+        return false
     }
 }
 
@@ -120,14 +134,18 @@ private struct TelepathSettingsBuilder {
 
     mutating func header(_ text: String) {
         self.sectionId += 1
-        self.add(id: self.sectionId * 100, .header(text))
+        self.add(id: self.sectionId * 100, .header(text), place: 0)
     }
 
-    mutating func add(id: Int32, _ row: TelepathSettingsRow) {
+    /// a row goes in its section by `place`, by default its id's place in the section (its id past the section's
+    /// hundreds) after the header. a place is the same in every state of the page, so the list can animate rows
+    /// that show and hide: the order the rows were added in would move every row after one that appears.
+    mutating func add(id: Int32, _ row: TelepathSettingsRow, place: Int32? = nil) {
         if self.sectionId < 0 {
             self.sectionId = 0
         }
-        self.entries.append(TelepathSettingsEntry(id: id, sectionId: self.sectionId, row: row, order: Int32(self.entries.count)))
+        let resolvedPlace = place ?? (100 + id % 100)
+        self.entries.append(TelepathSettingsEntry(id: id, sectionId: self.sectionId, row: row, order: self.sectionId * 1000 + resolvedPlace))
     }
 
     /// A row's id: its section's hundreds plus its place.
@@ -149,6 +167,8 @@ private struct TelepathSettingsPage {
     let entries: (TelepathStrings, TelepathSettingsPageData) -> [TelepathSettingsEntry]
     let toggle: (Int32, Bool) -> Void
     let select: (Int32) -> Void
+    // Telepath: the options of a choice row, shown in a menu anchored to it instead of `select`.
+    var menu: (Int32, TelepathStrings) -> [TelepathPickerOption]? = { _, _ in nil }
     // Telepath: the quick reactions preview: a reaction tapped (its index and view) and one dragged to another place.
     var selectQuickReaction: (Int, UIView) -> Void = { _, _ in }
     var moveQuickReaction: (Int, Int) -> Void = { _, _ in }
@@ -157,6 +177,8 @@ private struct TelepathSettingsPage {
 private func telepathSettingsPageController(context: AccountContext, page: @escaping (@escaping (ViewController) -> Void) -> TelepathSettingsPage) -> ViewController {
     let version = ValuePromise<Int>(0, ignoreRepeated: false)
     var pushImpl: ((ViewController) -> Void)?
+    // Telepath: a choice row's options, in a menu anchored to the row.
+    var presentMenuImpl: ((Int32, [TelepathPickerOption]) -> Void)?
 
     let currentPage = page({ controller in
         pushImpl?(controller)
@@ -165,6 +187,17 @@ private func telepathSettingsPageController(context: AccountContext, page: @esca
         currentPage.toggle(id, value)
         version.set(0)
     }, select: { id in
+        let strings = TelepathStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+        if let options = currentPage.menu(id, strings) {
+            // the options say themselves when they change something; the flags' update redraws the page.
+            presentMenuImpl?(id, options.map { option in
+                return TelepathPickerOption(title: option.title, isSelected: option.isSelected, action: {
+                    option.action()
+                    version.set(0)
+                })
+            })
+            return
+        }
         currentPage.select(id)
         version.set(0)
     }, selectQuickReaction: { index, sourceView in
@@ -191,13 +224,20 @@ private func telepathSettingsPageController(context: AccountContext, page: @esca
         let strings = TelepathStrings(presentationData.strings)
         let pageData = TelepathSettingsPageData(callListSettings: callListSettings, availableReactions: reactionData.0, accountPeer: reactionData.1)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(currentPage.title(strings)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: currentPage.entries(strings, pageData), style: .blocks, animateChanges: false)
+        // Telepath: rows that a switch shows or hides come and go animated.
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: currentPage.entries(strings, pageData), style: .blocks, animateChanges: true)
         return (controllerState, (listState, arguments))
     }
 
     let controller = ItemListController(context: context, state: signal)
     pushImpl = { [weak controller] c in
         controller?.push(c)
+    }
+    presentMenuImpl = { [weak controller] id, options in
+        guard let controller, let sourceNode = controller.itemNode(forTag: TelepathSettingsRowTag(id: id)) as? ItemListDisclosureItemNode else {
+            return
+        }
+        telepathPresentPicker(context: context, controller: controller, sourceNode: sourceNode, options: options)
     }
     return controller
 }
@@ -208,15 +248,15 @@ public func telepathSettingsController(context: AccountContext) -> ViewControlle
     return telepathSettingsPageController(context: context, page: { push in
         return TelepathSettingsPage(title: { $0.settingsTitle }, entries: { strings, _ in
             var b = TelepathSettingsBuilder()
-            // Telepath: the feature groups with their icons.
+            // Telepath: the feature groups.
             b.header(strings.settingsFunctionsHeader)
-            b.add(id: b.id(1), .iconLink(strings.settingsAccounts, icon: "TelepathMenuAccounts", label: ""))
-            b.add(id: b.id(2), .iconLink(strings.settingsMessages, icon: "TelepathMenuMessages", label: ""))
-            b.add(id: b.id(3), .iconLink(strings.settingsAppearance, icon: "TelepathMenuAppearance", label: ""))
-            b.add(id: b.id(4), .iconLink(strings.settingsSettings, icon: "TelepathMenuSettings", label: ""))
+            b.add(id: b.id(1), .link(strings.settingsAccounts))
+            b.add(id: b.id(2), .link(strings.settingsMessages))
+            b.add(id: b.id(3), .link(strings.settingsAppearance))
+            b.add(id: b.id(4), .link(strings.settingsSettings))
             b.header(strings.settingsAboutHeader)
             // Telepath: the channel with telepath's news, before the version (the version keeps its row id).
-            b.add(id: b.id(2), .iconLink(strings.settingsChannel, icon: "TelepathMenuChannel", label: "@\(telepathChannelUsername)"))
+            b.add(id: b.id(2), .labelLink(strings.settingsChannel, label: "@\(telepathChannelUsername)"), place: 1)
             let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
             let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
             b.add(id: b.id(1), .info(strings.settingsVersion(version, build)))
@@ -307,18 +347,21 @@ private func telepathProfileCoveringRowId(_ field: TelepathProfileField, own: Bo
     return (own ? 300 : 400) + index
 }
 
-private func telepathCycleProfileCovering(_ field: TelepathProfileField, own: Bool) {
-    let options = telepathProfileCoverings(allowsFull: !own || field == .phone)
+/// Telepath: the coverings of a profile value, as the options of its row's menu.
+private func telepathProfileCoveringOptions(_ field: TelepathProfileField, own: Bool, strings: TelepathStrings) -> [TelepathPickerOption] {
     let current = TelepathFlags.profileCovering(field, own: own)
-    let index = options.firstIndex(of: current) ?? -1
-    TelepathFlags.setProfileCovering(field, own: own, options[(index + 1) % options.count])
+    return telepathProfileCoverings(allowsFull: !own || field == .phone).map { covering in
+        return TelepathPickerOption(title: telepathProfileCoveringTitle(covering, strings: strings), isSelected: covering == current, action: {
+            TelepathFlags.setProfileCovering(field, own: own, covering)
+        })
+    }
 }
 
 // telepath: the accounts page: adding accounts past the limit, notifications per account, what profiles show
 // (ids, data centers, mutual contacts, join dates) and which of their values are kept out of sight.
 private func telepathAccountsController(context: AccountContext) -> ViewController {
     return telepathSettingsPageController(context: context, page: { push in
-        return TelepathSettingsPage(title: { $0.settingsAccounts }, entries: { strings, _ in
+        var page = TelepathSettingsPage(title: { $0.settingsAccounts }, entries: { strings, _ in
             var b = TelepathSettingsBuilder()
             b.header(strings.accountsHeader)
             b.add(id: b.id(1), .toggle(strings.accountsUnlimited, TelepathFlags.unlimitedAccounts, enabled: true))
@@ -384,17 +427,19 @@ private func telepathAccountsController(context: AccountContext) -> ViewControll
         }, select: { id in
             if id == 2 {
                 push(telepathAccountNotificationsController(context: context))
-                return
             }
+        })
+        page.menu = { id, strings in
             for own in [true, false] {
                 for field in TelepathProfileField.allCases {
                     if telepathProfileCoveringRowId(field, own: own) == id {
-                        telepathCycleProfileCovering(field, own: own)
-                        return
+                        return telepathProfileCoveringOptions(field, own: own, strings: strings)
                     }
                 }
             }
-        })
+            return nil
+        }
+        return page
     })
 }
 
@@ -445,15 +490,17 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             // a preview row comes first in its section with an id past the section's other rows (the list orders rows
             // by their place, not their id), so the ids of the rows after it stay as they were.
             b.header(strings.appearanceTabsHeader)
-            b.add(id: b.id(50), .tabsPreview(TelepathTabsPreviewState(showContactsTab: TelepathFlags.showContactsTab, showCallsTab: callListSettings.showTab, showNewsTab: TelepathFlags.showNewsTab, showTabNames: TelepathFlags.showTabNames, wideTabBar: TelepathFlags.wideTabBar)))
+            b.add(id: b.id(50), .tabsPreview(TelepathTabsPreviewState(showContactsTab: TelepathFlags.showContactsTab, showCallsTab: callListSettings.showTab, showNewsTab: TelepathFlags.showNewsTab, showTabNames: TelepathFlags.showTabNames, wideTabBar: TelepathFlags.wideTabBar, badgeChats: TelepathFlags.tabBarBadgeChats, badgeSettings: TelepathFlags.tabBarBadgeSettings)), place: 1)
             b.add(id: b.id(1), .toggle(strings.appearanceShowContactsTab, TelepathFlags.showContactsTab, enabled: true))
             b.add(id: b.id(2), .toggle(strings.appearanceShowCallsTab, callListSettings.showTab, enabled: true))
             b.add(id: b.id(3), .toggle(strings.appearanceShowNewsTab, TelepathFlags.showNewsTab, enabled: true))
             b.add(id: b.id(4), .toggle(strings.appearanceShowTabNames, TelepathFlags.showTabNames, enabled: true))
             b.add(id: b.id(5), .toggle(strings.appearanceWideTabBar, TelepathFlags.wideTabBar, enabled: true))
+            // Telepath: which tabs show their badge.
+            b.add(id: b.id(6), .choice(strings.appearanceTabBarBadge, telepathTabBarBadgeTitle(strings: strings)))
 
             b.header(strings.appearanceFoldersHeader)
-            b.add(id: b.id(50), .foldersPreview(TelepathFoldersPreviewState(foldersAtBottom: TelepathFlags.foldersAtBottom, hideAllChats: TelepathFlags.hideAllChats, smallerSpacing: TelepathFlags.smallerFolderSpacing, allChatsTitle: TelepathFlags.allChatsTitle, folderBadge: TelepathFlags.folderBadge)))
+            b.add(id: b.id(50), .foldersPreview(TelepathFoldersPreviewState(foldersAtBottom: TelepathFlags.foldersAtBottom, hideAllChats: TelepathFlags.hideAllChats, smallerSpacing: TelepathFlags.smallerFolderSpacing, allChatsTitle: TelepathFlags.allChatsTitle, folderBadge: TelepathFlags.folderBadge)), place: 1)
             b.add(id: b.id(1), .toggle(strings.appearanceFoldersAtBottom, TelepathFlags.foldersAtBottom, enabled: true))
             b.add(id: b.id(2), .toggle(strings.appearanceHideAllChats, TelepathFlags.hideAllChats, enabled: true))
             b.add(id: b.id(3), .toggle(strings.appearanceSmallerSpacing, TelepathFlags.smallerFolderSpacing, enabled: true))
@@ -512,7 +559,7 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             b.add(id: b.id(2), .toggle(strings.appearanceChatSnowfall, TelepathFlags.chatSnowfall, enabled: true))
             b.add(id: b.id(3), .link(strings.appearanceChatsAndChannels))
             // Telepath: which rows telegram's settings screen shows.
-            b.add(id: b.id(4), .iconLink(strings.settingsMenu, icon: "TelepathMenuSettings", label: ""))
+            b.add(id: b.id(4), .link(strings.settingsMenu))
 
             // Last, so the sections above keep their row ids.
             b.header(strings.appearanceBadgesHeader)
@@ -579,18 +626,6 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
             }
         }, select: { id in
             switch id {
-            case 104:
-                switch TelepathFlags.allChatsTitle {
-                case .automatic:
-                    TelepathFlags.allChatsTitle = .short
-                case .short:
-                    TelepathFlags.allChatsTitle = .long
-                case .long:
-                    TelepathFlags.allChatsTitle = .automatic
-                }
-            case 204:
-                let current = telepathTripleTapReactions.firstIndex(of: TelepathFlags.tripleTapReaction) ?? -1
-                TelepathFlags.tripleTapReaction = telepathTripleTapReactions[(current + 1) % telepathTripleTapReactions.count]
             case 601:
                 push(telepathStickersSettingsController(context: context))
             case 603:
@@ -603,6 +638,48 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
                 break
             }
         })
+        page.menu = { id, strings in
+            switch id {
+            case 6:
+                // Telepath: the tabs stack, so each is switched on its own; "disable all" is neither of them.
+                let chats = TelepathFlags.tabBarBadgeChats
+                let settings = TelepathFlags.tabBarBadgeSettings
+                return [
+                    TelepathPickerOption(title: strings.appearanceTabBarBadgeDisableAll, isSelected: !chats && !settings, action: {
+                        TelepathFlags.tabBarBadgeChats = false
+                        TelepathFlags.tabBarBadgeSettings = false
+                    }),
+                    TelepathPickerOption(title: strings.appearanceTabBarBadgeChats, isSelected: chats, action: {
+                        TelepathFlags.tabBarBadgeChats = !chats
+                    }),
+                    TelepathPickerOption(title: strings.appearanceTabBarBadgeSettings, isSelected: settings, action: {
+                        TelepathFlags.tabBarBadgeSettings = !settings
+                    })
+                ]
+            case 104:
+                let current = TelepathFlags.allChatsTitle
+                return [
+                    TelepathPickerOption(title: strings.appearanceAllChatsTitleDefault, isSelected: current == .automatic, action: {
+                        TelepathFlags.allChatsTitle = .automatic
+                    }),
+                    TelepathPickerOption(title: strings.appearanceAllChatsTitleShort, isSelected: current == .short, action: {
+                        TelepathFlags.allChatsTitle = .short
+                    }),
+                    TelepathPickerOption(title: strings.appearanceAllChatsTitleLong, isSelected: current == .long, action: {
+                        TelepathFlags.allChatsTitle = .long
+                    })
+                ]
+            case 204:
+                let current = TelepathFlags.tripleTapReaction
+                return telepathTripleTapReactions.map { reaction in
+                    return TelepathPickerOption(title: reaction, isSelected: reaction == current, action: {
+                        TelepathFlags.tripleTapReaction = reaction
+                    })
+                }
+            default:
+                return nil
+            }
+        }
         page.selectQuickReaction = { index, sourceView in
             telepathPresentQuickReactionPicker(context: context, reactions: quickReactionsState.reactions, availableReactions: quickReactionsState.availableReactions, index: index, sourceView: sourceView)
         }
@@ -611,6 +688,21 @@ private func telepathAppearanceController(context: AccountContext) -> ViewContro
         }
         return page
     })
+}
+
+/// Telepath: the notification badge row's value: the tabs that show their badge, or "disable all" with neither.
+private func telepathTabBarBadgeTitle(strings: TelepathStrings) -> String {
+    var parts: [String] = []
+    if TelepathFlags.tabBarBadgeChats {
+        parts.append(strings.appearanceTabBarBadgeChats)
+    }
+    if TelepathFlags.tabBarBadgeSettings {
+        parts.append(strings.appearanceTabBarBadgeSettings)
+    }
+    if parts.isEmpty {
+        return strings.appearanceTabBarBadgeDisableAll
+    }
+    return parts.joined(separator: ", ")
 }
 
 /// the quick reactions preview's message author: the account's own name, photo and colour on another id, so the
@@ -627,7 +719,7 @@ private func telepathQuickReactionsPreviewAuthor(accountPeer: EnginePeer?) -> Te
 
 private func telepathAppSettingsController(context: AccountContext) -> ViewController {
     return telepathSettingsPageController(context: context, page: { push in
-        return TelepathSettingsPage(title: { $0.settingsSettings }, entries: { strings, _ in
+        var page = TelepathSettingsPage(title: { $0.settingsSettings }, entries: { strings, _ in
             var b = TelepathSettingsBuilder()
             b.header(strings.settingsProfiles.uppercased())
             b.add(id: b.id(1), .link(strings.settingsProfiles))
@@ -670,16 +762,25 @@ private func telepathAppSettingsController(context: AccountContext) -> ViewContr
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                 let strings = TelepathStrings(presentationData.strings)
                 context.sharedContext.presentGlobalController(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: strings.settingsReloadBadgesDone, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), nil)
-            } else if id == 101 {
-                switch TelepathFlags.menuLanguage {
-                case .automatic:
-                    TelepathFlags.menuLanguage = .russian
-                case .russian:
-                    TelepathFlags.menuLanguage = .english
-                case .english:
-                    TelepathFlags.menuLanguage = .automatic
-                }
             }
         })
+        page.menu = { id, strings in
+            guard id == 101 else {
+                return nil
+            }
+            let current = TelepathFlags.menuLanguage
+            return [
+                TelepathPickerOption(title: strings.settingsMenuLanguageAutomatic, isSelected: current == .automatic, action: {
+                    TelepathFlags.menuLanguage = .automatic
+                }),
+                TelepathPickerOption(title: "English", isSelected: current == .english, action: {
+                    TelepathFlags.menuLanguage = .english
+                }),
+                TelepathPickerOption(title: "Русский", isSelected: current == .russian, action: {
+                    TelepathFlags.menuLanguage = .russian
+                })
+            ]
+        }
+        return page
     })
 }

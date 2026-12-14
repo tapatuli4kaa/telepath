@@ -9,6 +9,8 @@ import TextFormat
 import MultilineTextWithEntitiesComponent
 import ButtonComponent
 import ProfileModel
+// Telepath: for `setLayerDisableScreenshots`.
+import UIKitRuntimeUtils
 
 /// One rounded card of rows (F §2.9): the info card (a label over a value) or the actions card below it. Over a coloured
 /// page the card is the backdrop under it darkened (`ProfileCardStyle`), so it is drawn as a vertical gradient of
@@ -55,6 +57,8 @@ final class ProfileInfoCardView: UIView {
         /// An action row: one centred line, 52 pt.
         var isAction: Bool = false
         var handleSpoilers: Bool = false
+        /// Telepath: the row is kept out of screenshots and screen recordings (telepath ▸ accounts ▸ "screen capture").
+        var isCaptureProtected: Bool = false
         var hasTap: Bool = false
         var hasMenu: Bool = false
         var accessibilityLabel: String
@@ -343,6 +347,8 @@ final class ProfileInfoRowView: ContextControllerSourceView {
     private var moreTitle = ""
     /// Measures the full text's line count for the collapse.
     private let measureNode = ImmediateTextNode()
+    /// Telepath: whether the row's content is kept out of screenshots now (`Row.isCaptureProtected`).
+    private var telepathAppliedCaptureProtected = false
     private let valueExternal = MultilineTextWithEntitiesComponent.External()
     private var linkHighlight: LinkHighlightingNode?
     private var buttonView: ComponentView<Empty>?
@@ -729,6 +735,12 @@ final class ProfileInfoRowView: ContextControllerSourceView {
     func measure(row: ProfileInfoCardView.Row, width: CGFloat, context: AccountContext, theme: PresentationTheme, colors: ProfileInfoCardView.Colors, transition: ComponentTransition) -> CGFloat {
         self.row = row
         self.isGestureEnabled = row.hasMenu
+        // Telepath: marks the live content layer, so the value, its spoiler once revealed and the line under it stay out
+        // of screenshots and recordings, also while the row's menu is shown.
+        if self.telepathAppliedCaptureProtected != row.isCaptureProtected {
+            self.telepathAppliedCaptureProtected = row.isCaptureProtected
+            setLayerDisableScreenshots(self.extracted.contentView.layer, row.isCaptureProtected)
+        }
         if let custom = row.custom {
             return self.measureCustom(custom, row: row, width: width, transition: transition)
         }

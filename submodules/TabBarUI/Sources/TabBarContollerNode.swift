@@ -88,6 +88,8 @@ final class TabBarControllerNode: ASDisplayNode {
     // Telepath: Appearance ▸ Tabs ▸ Show Tab Names and Wide Tab Bar, set by `TabBarControllerImpl.updateTabBarSettings`.
     private var showTabNames: Bool = true
     private var wideTabBar: Bool = false
+    // Telepath: appearance ▸ tabs ▸ notification badge, set by `TabBarControllerImpl.updateHiddenTabBarBadges`.
+    private var hiddenBadgeItemIds = Set<ObjectIdentifier>()
     private var isChangingSelectedIndex: Bool = false
     
     /// `isInPlace`: the controller's node is already in the hierarchy beside the previous one's (`insertNeighbourController`,
@@ -205,6 +207,16 @@ final class TabBarControllerNode: ASDisplayNode {
     func updateTabBarSettings(showTabNames: Bool, wideTabBar: Bool) {
         self.showTabNames = showTabNames
         self.wideTabBar = wideTabBar
+    }
+
+    // Telepath: the bar is drawn again with the badges of `items` left out.
+    func updateHiddenBadgeItems(_ items: [UITabBarItem]) {
+        let ids = Set(items.map { ObjectIdentifier($0) })
+        if ids == self.hiddenBadgeItemIds {
+            return
+        }
+        self.hiddenBadgeItemIds = ids
+        self.requestUpdate()
     }
 
     func updateIsTabBarEnabled(_ value: Bool, transition: ContainedViewLayoutTransition) {
@@ -352,7 +364,9 @@ final class TabBarControllerNode: ASDisplayNode {
                             if let index = self.tabBarItems.firstIndex(where: { AnyHashable(ObjectIdentifier($0.item)) == itemId }) {
                                 self.contextAction(index, sourceView, gesture)
                             }
-                        }
+                        },
+                        // Telepath: appearance ▸ tabs ▸ notification badge.
+                        hidesBadge: self.hiddenBadgeItemIds.contains(ObjectIdentifier(item.item))
                     )
                 },
                 search: sidePlacement != nil ? nil : self.currentController?.tabBarSearchState.flatMap { tabBarSearchState in

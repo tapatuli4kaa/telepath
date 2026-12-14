@@ -29,7 +29,9 @@ public final class TelepathOwnBadges {
 
     private let session: URLSession
     private let lock = NSLock()
-    private var binding = Set<Int64>()
+    // the requests waiting on the binding of each account's key that is on its way: one binding, and every request
+    // that met a 401 meanwhile goes on with its outcome (a second one used to fail at once, which emptied the page).
+    private var bindWaiters: [Int64: [(Bool) -> Void]] = [:]
 
     private init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -96,45 +98,55 @@ public final class TelepathOwnBadges {
                             return
                         }
                         self.post(key: key, userId: userId, op: op, arrangement: arrangement, completion: { status, data in
-                            completion(TelepathOwnBadges.result(status: status, data: data))
+                            completion(TelepathOwnBadges.result(status: status, data: data, userId: userId))
                         })
                     })
                 } else {
-                    completion(TelepathOwnBadges.result(status: status, data: data))
+                    completion(TelepathOwnBadges.result(status: status, data: data, userId: userId))
                 }
             })
         })
     }
 
-    private static func result(status: Int, data: Data?) -> TelepathOwnBadgesResult {
+    private static func result(status: Int, data: Data?, userId: Int64) -> TelepathOwnBadgesResult {
         if status == 401 || status == 409 {
             return .otherDevice
         }
         guard status == 200, let data, let result = TelepathOwnBadges.parse(data: data) else {
             return .failed
         }
+        if case let .success(_, granted) = result {
+            // every badge granted, hidden ones included: what the account's own badges are drawn from until a lookup
+            // asked after this answer comes back (`TelepathOwnBadgeArrangementStorage.arranged`).
+            TelepathOwnBadgeArrangementStorage.shared.setGranted(granted, userId: userId)
+        }
         return result
     }
 
     /// confirms the account's key: asks the server for a code, sends "/start <code>" to the telepath bot from the account
     /// (telegram then tells the bot who sent it, which is what the server trusts), waits for the server to say the key is
-    /// bound, and deletes the chat with the bot, so the person sees nothing of it. one at a time per account.
+    /// bound, and deletes the chat with the bot, so the person sees nothing of it. one at a time per account: a request
+    /// that needs it while it is on its way waits for its outcome.
     private func bind(account: Account, key: Curve25519.Signing.PrivateKey, userId: Int64, completion: @escaping (Bool) -> Void) {
         self.lock.lock()
-        if self.binding.contains(userId) {
+        if self.bindWaiters[userId] != nil {
+            self.bindWaiters[userId]?.append(completion)
             self.lock.unlock()
-            completion(false)
             return
         }
-        self.binding.insert(userId)
+        self.bindWaiters[userId] = [completion]
         self.lock.unlock()
         let finish: (Bool) -> Void = { [weak self] bound in
-            if let self {
-                self.lock.lock()
-                self.binding.remove(userId)
-                self.lock.unlock()
+            guard let self else {
+                completion(bound)
+                return
             }
-            completion(bound)
+            self.lock.lock()
+            let waiters = self.bindWaiters.removeValue(forKey: userId) ?? []
+            self.lock.unlock()
+            for waiter in waiters {
+                waiter(bound)
+            }
         }
 
         self.post(key: key, userId: userId, op: "bind", arrangement: nil, completion: { [weak self] status, data in

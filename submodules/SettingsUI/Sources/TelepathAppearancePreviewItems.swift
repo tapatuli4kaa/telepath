@@ -23,6 +23,9 @@ struct TelepathTabsPreviewState: Equatable {
     let showNewsTab: Bool
     let showTabNames: Bool
     let wideTabBar: Bool
+    // Telepath: appearance ▸ tabs ▸ notification badge.
+    let badgeChats: Bool
+    let badgeSettings: Bool
 }
 
 struct TelepathFoldersPreviewState: Equatable {
@@ -134,8 +137,8 @@ private final class TelepathTabsPreviewItemNode: ListViewItemNode {
             ("contacts", strings.Contacts_Title, "Chat List/Tabs/IconContacts", "TabContacts", CGPoint(), nil, state.showContactsTab),
             ("calls", strings.Calls_TabTitle, "Chat List/Tabs/IconCalls", "TabCalls", CGPoint(), nil, state.showCallsTab),
             ("news", strings.News_Title, "Chat List/Tabs/IconNews", "TabNews", CGPoint(x: 0.0, y: UIScreenPixel), nil, state.showNewsTab),
-            ("chats", strings.DialogList_Title, "Chat List/Tabs/IconChats", "TabChats", CGPoint(x: 0.0, y: UIScreenPixel), "3", true),
-            ("settings", strings.Settings_Title, "Chat List/Tabs/IconSettings", "TabSettings", CGPoint(), "!", true)
+            ("chats", strings.DialogList_Title, "Chat List/Tabs/IconChats", "TabChats", CGPoint(x: 0.0, y: UIScreenPixel), state.badgeChats ? "3" : nil, true),
+            ("settings", strings.Settings_Title, "Chat List/Tabs/IconSettings", "TabSettings", CGPoint(), state.badgeSettings ? "!" : nil, true)
         ]
         let visibleTabs = allTabs.filter { $0.isVisible }
         // a tab hidden by its switch takes the selection with it; the preview lands on chats then.

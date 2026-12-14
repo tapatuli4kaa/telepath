@@ -234,9 +234,9 @@ public enum TelepathFlags {
     }
 
     /// the context menu's reaction bar keeps telegram's own order (the account's top reactions, the chat's allowed
-    /// set) instead of leading with `quickReactions` ("telegram's suggestions").
+    /// set) instead of leading with `quickReactions` ("telegram's suggestions"). on by default.
     public static var serverSuggestedReactions: Bool {
-        get { return bool("serverSuggestedReactions", false) }
+        get { return bool("serverSuggestedReactions", true) }
         set { setBool("serverSuggestedReactions", newValue) }
     }
 

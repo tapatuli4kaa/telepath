@@ -9,45 +9,8 @@ import PresentationDataUtils
 import AccountContext
 import AppBundle
 
-// telepath: the icons of telepath's settings rows, and settings ▸ telepath ▸ appearance ▸ settings menu.
-
-/// the row-sized icons, keyed by name, colour and scale; a theme change makes new ones rather than keeping full-size
-/// tinted copies.
-private final class TelepathMenuIconCache {
-    static let images: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 128
-        return cache
-    }()
-}
-
-/// an icon of the app's bundle (`TelepathMenuAccounts`, …) fitted into a 30 pt square and tinted with the list's text
-/// colour, as a settings row shows it.
-func telepathMenuIcon(_ name: String, theme: PresentationTheme, contentScale: CGFloat = 1.0) -> UIImage? {
-    let color = theme.list.itemPrimaryTextColor
-    let key = "\(name)-\(color.argb)-\(contentScale)" as NSString
-    if let cached = TelepathMenuIconCache.images.object(forKey: key) {
-        return cached
-    }
-    guard let image = UIImage(bundleImageName: name), let cgImage = image.cgImage, image.size.width > 0.0, image.size.height > 0.0 else {
-        return nil
-    }
-    let size = CGSize(width: 30.0, height: 30.0)
-    let contentSize = CGSize(width: size.width * contentScale, height: size.height * contentScale)
-    let scale = min(contentSize.width / image.size.width, contentSize.height / image.size.height)
-    let fittedSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-    let fittedRect = CGRect(x: floor((size.width - fittedSize.width) * 0.5), y: floor((size.height - fittedSize.height) * 0.5), width: fittedSize.width, height: fittedSize.height)
-    // resized before tinting: a vector source can be drawn hundreds of points wide.
-    guard let resized = generateImage(size, contextGenerator: { size, context in
-        context.clear(CGRect(origin: CGPoint(), size: size))
-        context.interpolationQuality = .high
-        context.draw(cgImage, in: fittedRect)
-    }, opaque: false), let tinted = generateTintedImage(image: resized, color: color) else {
-        return nil
-    }
-    TelepathMenuIconCache.images.setObject(tinted, forKey: key)
-    return tinted
-}
+// telepath: settings ▸ telepath ▸ appearance ▸ settings menu. its rows keep the icons telegram's settings screen
+// shows them with; telepath's other settings rows have none.
 
 /// a row of telegram's settings screen, with the icon and title it has there.
 private struct TelepathSettingsMenuRow {

@@ -274,7 +274,7 @@ func telepathChatsSettingsController(context: AccountContext) -> ViewController 
     |> map { presentationData, _, _ -> (ItemListControllerState, (ItemListNodeState, TelepathChatsArguments)) in
         let strings = TelepathStrings(presentationData.strings)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.chatsTitle), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: telepathChatsEntries(strings: strings), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: telepathChatsEntries(strings: strings), style: .blocks, animateChanges: true)
         return (controllerState, (listState, arguments))
     }
 

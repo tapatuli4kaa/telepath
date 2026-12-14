@@ -120,6 +120,9 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
     var lastEmojiStatusPickerTimestamp: Double?
     weak var expansionQrCodeToPush: ViewController?
     weak var expandedQrCode: ViewController?
+    /// Telepath: lays the page out again when telepath's options change (the settings menu's rows and keys, the values
+    /// kept out of sight).
+    private var telepathFlagsDisposable: Disposable?
 
     public init(context: AccountContext) {
         self.context = context
@@ -439,6 +442,8 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
         self.logoutConfirmationDisposable.dispose()
         self.personalChannelsDisposable?.dispose()
         self.orbitGiftsDisposable?.dispose()
+        // Telepath
+        self.telepathFlagsDisposable?.dispose()
     }
 
     /// Today's Settings' data (`PeerInfoScreenImpl(isSettings: true)`: the controller's sessions and accounts, the node's
@@ -476,6 +481,12 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
             return data?.hasSecretValues ?? false
         }
         let data = peerInfoScreenSettingsData(context: context, peerId: self.peerId, accountsAndPeers: self.accountsAndPeers.get() |> map { $0.1 }, activeSessionsContextAndCount: self.activeSessionsContextAndCount.get(), notificationExceptions: self.notificationExceptions.get(), privacySettings: self.privacySettings.get(), archivedStickerPacks: self.archivedPacks.get(), hasPassport: hasPassport, starsContext: self.starsContext, tonContext: self.tonContext)
+        // Telepath: the rows and the bar's keys are read from telepath's options at each layout.
+        self.telepathFlagsDisposable?.dispose()
+        self.telepathFlagsDisposable = (TelepathFlags.updated
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            self?.pageView?.state?.updated(transition: .immediate)
+        })
         self.dataDisposable = (combineLatest(queue: .mainQueue(), data, context.sharedContext.presentationData)
         |> deliverOnMainQueue).startStrict(next: { [weak self] data, presentationData in
             guard let self else {
@@ -489,7 +500,8 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
             self.applyStatusBarStyle()
             // Today's: a change of the rows themselves (a suggestion dismissed, a mini app or an account added or removed)
             // animates; the first data and value-only changes apply at once.
-            let rows = settingsSections(settingsFacts(data: data, context: context))
+            // Telepath: without the rows switched off in telepath ▸ appearance ▸ settings menu.
+            let rows = telepathFilteredSettingsSections(settingsSections(settingsFacts(data: data, context: context)))
             let rowsKey = rows.map { SettingsRowsKey(section: $0.section, rows: $0.rows.map(SettingsRowsKey.kind)) }
             let transition: ComponentTransition
             if let previous = self.appliedRowsKey, previous != rowsKey {

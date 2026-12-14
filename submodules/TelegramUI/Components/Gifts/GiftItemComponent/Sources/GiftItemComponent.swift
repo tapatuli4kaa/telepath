@@ -966,7 +966,11 @@ public final class GiftItemComponent: Component {
                     renderer: component.context.animationRenderer,
                     unique: false,
                     placeholderColor: placeholderColor,
-                    pointSize: CGSize(width: iconSize.width * 2.0, height: iconSize.height * 2.0),
+                    // Telepath: decoded at 3x the icon's points, a 3x screen's own resolution. the layer's pixel size
+                    // is pointSize times min(2, scale), so iconSize * 2 made it 4x: 1.8x the pixels a 3x screen shows,
+                    // which a profile's 20-odd gifts could not decode at 60 fps. not lower on a 2x screen, so a gift
+                    // stays above the size LottieAnimationCache keeps every frame of.
+                    pointSize: CGSize(width: iconSize.width * 1.5, height: iconSize.height * 1.5),
                     loopCount: 1
                 )
                 animationLayer.isVisibleForAnimations = component.allowAnimations

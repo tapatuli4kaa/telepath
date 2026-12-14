@@ -170,10 +170,12 @@ final class SettingsScreenComponent: Component {
                 return ""
             }
             var parts: [String] = []
-            if let phone = user.phone, !phone.isEmpty {
+            // Telepath: a plain line with nowhere to put a spoiler, so a phone or username of this account kept out of
+            // sight (telepath ▸ accounts) is left out of it.
+            if let phone = user.phone, !phone.isEmpty, !TelepathFlags.profileHidesInPlainText(.phone, own: true) {
                 parts.append(formatPhoneNumber(context: context, number: phone))
             }
-            if let username = user.addressName, !username.isEmpty {
+            if let username = user.addressName, !username.isEmpty, !TelepathFlags.profileHidesInPlainText(.usernames, own: true) {
                 parts.append("@\(username)")
             }
             return parts.joined(separator: " • ")
@@ -278,7 +280,7 @@ final class SettingsScreenComponent: Component {
                 var contents = self.rowContents
                 self.loadBotIcons(data.globalSettings?.bots ?? [], context: component.context)
                 let logoutTitle = component.presentationData.strings.Settings_Context_Logout
-                let rows = SettingsRowBuilder.build(sections: settingsSections(settingsFacts(data: data, context: component.context)), data: data, context: component.context, presentationData: component.presentationData, rowsContext: rowsContext, botIcons: self.botIcons, openFaq: { [weak self] anchor in
+                let rows = SettingsRowBuilder.build(sections: telepathFilteredSettingsSections(settingsSections(settingsFacts(data: data, context: component.context))), data: data, context: component.context, presentationData: component.presentationData, rowsContext: rowsContext, botIcons: self.botIcons, openFaq: { [weak self] anchor in
                     self?.controller?.openFaq(anchor: anchor)
                 }, accountInteraction: { accountId in
                     // Today's account row's swipe: Log Out, which confirms first.

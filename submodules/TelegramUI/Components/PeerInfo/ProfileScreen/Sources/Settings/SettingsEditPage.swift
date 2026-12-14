@@ -98,6 +98,15 @@ extension SettingsScreenComponent.View {
         let pocketView = self.core.pocketView
 
         func comment(_ key: String, text: String, top: CGFloat, onLink: ((String) -> Void)?) -> CGFloat {
+            // Telepath: the explanatory lines under the fields can be switched off (telepath ▸ appearance ▸ settings
+            // menu).
+            if !telepathShowsProfileEditDescriptions {
+                if let view = self.edit.comments[key] {
+                    view.removeFromSuperview()
+                    self.edit.comments[key] = nil
+                }
+                return top
+            }
             let view = self.edit.comments[key] ?? {
                 let view = ProfileCommentFooterView()
                 contentView.insertSubview(view, belowSubview: pocketView)

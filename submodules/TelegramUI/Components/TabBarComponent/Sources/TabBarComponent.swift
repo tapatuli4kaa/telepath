@@ -408,6 +408,8 @@ public final class TabBarComponent: Component {
         public let action: (Bool) -> Void
         public let doubleTapAction: (() -> Void)?
         public let contextAction: ((ContextGesture, ContextExtractedContentContainingView) -> Void)?
+        // Telepath: appearance ▸ tabs ▸ notification badge: the item's badge is not drawn.
+        public let hidesBadge: Bool
 
         fileprivate var id: AnyHashable {
             switch self.content {
@@ -433,6 +435,10 @@ public final class TabBarComponent: Component {
             let value: String?
             switch self.content {
             case let .tabBarItem(tabBarItem):
+                // Telepath: a hidden badge is not read out either.
+                if self.hidesBadge {
+                    return nil
+                }
                 value = tabBarItem.accessibilityValue ?? tabBarItem.badgeValue
             case let .customItem(customItem):
                 value = customItem.badge
@@ -443,11 +449,13 @@ public final class TabBarComponent: Component {
             return nil
         }
         
-        public init(content: Content, action: @escaping (Bool) -> Void, doubleTapAction: (() -> Void)?, contextAction: ((ContextGesture, ContextExtractedContentContainingView) -> Void)?) {
+        // Telepath: `hidesBadge`.
+        public init(content: Content, action: @escaping (Bool) -> Void, doubleTapAction: (() -> Void)?, contextAction: ((ContextGesture, ContextExtractedContentContainingView) -> Void)?, hidesBadge: Bool = false) {
             self.content = content
             self.action = action
             self.doubleTapAction = doubleTapAction
             self.contextAction = contextAction
+            self.hidesBadge = hidesBadge
         }
 
         public static func ==(lhs: Item, rhs: Item) -> Bool {
@@ -461,6 +469,10 @@ public final class TabBarComponent: Component {
                 return false
             }
             if (lhs.contextAction == nil) != (rhs.contextAction == nil) {
+                return false
+            }
+            // Telepath: `hidesBadge`.
+            if lhs.hidesBadge != rhs.hidesBadge {
                 return false
             }
             return true
@@ -1396,7 +1408,8 @@ private final class ItemComponent: Component {
             switch component.item.content {
             case let .tabBarItem(tabBarItem):
                 title = tabBarItem.title ?? " "
-                badgeValue = tabBarItem.badgeValue
+                // Telepath: appearance ▸ tabs ▸ notification badge.
+                badgeValue = component.item.hidesBadge ? nil : tabBarItem.badgeValue
 
                 if let animationName = tabBarItem.animationName {
                     if let imageIcon = self.imageIcon {

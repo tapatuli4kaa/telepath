@@ -33,13 +33,15 @@ enum ProfileMyProfileEditPage {
                 return nil
             }
         }
+        // Telepath: a label cannot carry a spoiler, so a phone or username kept out of sight (telepath ▸ accounts)
+        // reads "hidden" here; the row still opens the screen where it is changed.
         var phone = ""
         if case let .user(user) = data?.peer, let number = user.phone {
-            phone = formatPhoneNumber(context: context, number: number)
+            phone = TelepathFlags.profileHidesInPlainText(.phone, own: true) ? TelepathStrings(strings).hiddenValue : formatPhoneNumber(context: context, number: number)
         }
         var username = ""
         if let addressName = data?.peer?.addressName, !addressName.isEmpty {
-            username = "@\(addressName)"
+            username = TelepathFlags.profileHidesInPlainText(.usernames, own: true) ? TelepathStrings(strings).hiddenValue : "@\(addressName)"
         }
         var showsPersonalChannel = data?.personalChannel != nil
         if let personalChannels, !personalChannels.isEmpty {
@@ -62,6 +64,10 @@ enum ProfileMyProfileEditPage {
 
     /// My Profile's comments' texts (SI:408-478, :542).
     static func commentText(_ row: ProfileEditRow, facts: ProfileMyProfileEditFacts, strings: PresentationStrings) -> String? {
+        // Telepath: the explanatory lines under the fields can be switched off (telepath ▸ appearance ▸ settings menu).
+        if !telepathShowsProfileEditDescriptions {
+            return nil
+        }
         switch row {
         case .myProfileBioPrivacy:
             switch profileBioPrivacyComment(bioIsEmpty: facts.bioIsEmpty, privacy: facts.bioPrivacy) {

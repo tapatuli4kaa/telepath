@@ -46,9 +46,9 @@ enum InfoSection: Int, CaseIterable {
     case calls
     case personalChannel
     case peerInfo
-    case telepathId
-    // Telepath: the join dates, in a block of their own.
+    // Telepath: the join dates, in a block of their own, above the id's block.
     case telepathJoined
+    case telepathId
     case agentProviders
     case balances
     case permissions

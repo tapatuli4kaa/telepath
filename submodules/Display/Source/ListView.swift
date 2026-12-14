@@ -662,8 +662,17 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
         self.displayLink.isPaused = true
     }
     
+    // Telepath: a list that leaves the screen mid-fling gets no end of deceleration; its link would keep the screen
+    // pinned at the full rate (and move the 1 pt view on every frame) until it came back.
+    override open func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.isAuxiliaryDisplayLinkEnabled = false
+    }
+    
     deinit {
         let _ = { () -> Void in
+            // Telepath: the pinned link goes with the list.
+            self.auxiliaryDisplayLinkHandle?.invalidate()
             self.pauseAnimations()
             self.displayLink.invalidate()
             
@@ -696,7 +705,11 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
     // on in the meantime gets the adaptive range.
     private func updateAnimationFrameRateRange() {
         if #available(iOS 15.0, iOSApplicationExtension 15.0, *) {
-            self.displayLink?.preferredFrameRateRange = ProMotionRefreshRateLease.pinnedFrameRateRange() ?? CAFrameRateRange(minimum: 60.0, maximum: 120.0, preferred: 120.0)
+            // Telepath: set only when it changes: this runs each time the list's animations start.
+            let range = ProMotionRefreshRateLease.pinnedFrameRateRange() ?? CAFrameRateRange(minimum: 60.0, maximum: 120.0, preferred: 120.0)
+            if let displayLink = self.displayLink, displayLink.preferredFrameRateRange != range {
+                displayLink.preferredFrameRateRange = range
+            }
         }
     }
     
@@ -978,6 +991,9 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
 
         self.scroller.forceDecelerating = false
         self.isDragging = true
+        // Telepath: the full rate from the finger's first move, not only from the release. turned on at the release,
+        // the rate (and the shared display link, when nothing else ran) changed right as a fling began.
+        self.isAuxiliaryDisplayLinkEnabled = true
         
         self.beganInteractiveDragging(self.touchesPosition)
         

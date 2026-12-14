@@ -81,19 +81,38 @@ public struct TelepathOwnBadgeArrangement: Codable, Equatable {
 /// the client's copy of each account's arrangement, by the account's user id, in the app's user defaults: the last state
 /// the server answered with, or an edit on its way to it. read once and then served from memory, since list rows ask for
 /// badges on every layout (off the main thread too).
+///
+/// with it, every badge granted to the account as the server's last answer about the account's own badges listed them
+/// (hidden ones included), and when that answer came. the signed lookups leave hidden badges out, so a badge brought
+/// back from hidden is known only from here until a lookup asked after the save comes back.
 final class TelepathOwnBadgeArrangementStorage {
     static let shared = TelepathOwnBadgeArrangementStorage()
 
     private static let defaultsKey = "telepath.badges.ownArrangement"
+    private static let grantedDefaultsKey = "telepath.badges.ownGranted"
+
+    struct Granted: Codable {
+        var badges: [TelepathBadge]
+        /// when the server answered with them (unix time).
+        var time: Double
+    }
 
     private let lock = NSLock()
     private var arrangements: [Int64: TelepathOwnBadgeArrangement] = [:]
+    private var grantedByUser: [Int64: Granted] = [:]
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: TelepathOwnBadgeArrangementStorage.defaultsKey), let stored = try? JSONDecoder().decode([String: TelepathOwnBadgeArrangement].self, from: data) {
             for (key, arrangement) in stored {
                 if let userId = Int64(key) {
                     self.arrangements[userId] = arrangement
+                }
+            }
+        }
+        if let data = UserDefaults.standard.data(forKey: TelepathOwnBadgeArrangementStorage.grantedDefaultsKey), let stored = try? JSONDecoder().decode([String: Granted].self, from: data) {
+            for (key, value) in stored {
+                if let userId = Int64(key) {
+                    self.grantedByUser[userId] = value
                 }
             }
         }
@@ -120,15 +139,51 @@ final class TelepathOwnBadgeArrangementStorage {
         }
     }
 
-    func arranged(badges: [TelepathBadge], userId: Int64) -> [TelepathBadge] {
+    func granted(userId: Int64) -> Granted? {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        return self.grantedByUser[userId]
+    }
+
+    /// keeps `badges` as every badge granted to the account with user id `userId`, as the server just answered.
+    func setGranted(_ badges: [TelepathBadge], userId: Int64) {
+        self.lock.lock()
+        self.grantedByUser[userId] = Granted(badges: badges, time: Date().timeIntervalSince1970)
+        var stored: [String: Granted] = [:]
+        for (key, value) in self.grantedByUser {
+            stored["\(key)"] = value
+        }
+        self.lock.unlock()
+        if let data = try? JSONEncoder().encode(stored) {
+            UserDefaults.standard.set(data, forKey: TelepathOwnBadgeArrangementStorage.grantedDefaultsKey)
+        }
+    }
+
+    /// the lookup's `badges` (asked for at `asked`) with this device's arrangement laid over them. the arrangement is laid
+    /// over every granted badge instead when the server's own answer is newer than the lookup: the lookup leaves out
+    /// whatever was hidden when it was asked, so a badge just brought back from hidden would otherwise be dropped (and
+    /// with every badge hidden before, the lookup is empty and nothing at all would show).
+    func arranged(badges: [TelepathBadge], asked: Double?, userId: Int64) -> [TelepathBadge] {
         guard let arrangement = self.arrangement(userId: userId) else {
             return badges
         }
-        return arrangement.apply(badges: badges)
+        var base = badges
+        if let granted = self.granted(userId: userId), !granted.badges.isEmpty, granted.time > (asked ?? 0.0) {
+            base = granted.badges
+        }
+        return arrangement.apply(badges: base)
     }
 }
 
 public extension TelepathBadgeStore {
+    /// every badge granted to the account with user id `userId` (hidden ones included, with titles) as the server last
+    /// listed them to this device; nil before it has.
+    func ownGrantedBadges(userId: Int64) -> [TelepathBadge]? {
+        return TelepathOwnBadgeArrangementStorage.shared.granted(userId: userId)?.badges
+    }
+
     /// this device's copy of the arrangement of the account with user id `userId`; nil when it has none.
     func ownArrangement(userId: Int64) -> TelepathOwnBadgeArrangement? {
         return TelepathOwnBadgeArrangementStorage.shared.arrangement(userId: userId)

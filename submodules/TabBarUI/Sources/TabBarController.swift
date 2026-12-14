@@ -282,6 +282,20 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         }
     }
     
+    // Telepath: appearance ▸ tabs ▸ notification badge: the tab bar items whose badge is not drawn, set by
+    // `TelegramRootController` from `TelepathFlags`.
+    private var hiddenBadgeItems: [UITabBarItem] = []
+
+    public func updateHiddenTabBarBadges(items: [UITabBarItem]) {
+        if items.count == self.hiddenBadgeItems.count && zip(items, self.hiddenBadgeItems).allSatisfy({ $0.0 === $0.1 }) {
+            return
+        }
+        self.hiddenBadgeItems = items
+        if self.isNodeLoaded {
+            self.tabBarControllerNode.updateHiddenBadgeItems(items)
+        }
+    }
+
     public func updateIsTabBarHidden(_ value: Bool, transition: ContainedViewLayoutTransition) {
         self.tabBarControllerNode.tabBarHidden = value
         if let layout = self.validLayout {
@@ -419,6 +433,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
 
         // Telepath: the tab settings given before the node was loaded.
         self.tabBarControllerNode.updateTabBarSettings(showTabNames: self.showTabNames, wideTabBar: self.wideTabBar)
+        self.tabBarControllerNode.updateHiddenBadgeItems(self.hiddenBadgeItems)
 
         self.updateSelectedIndex()
         self.displayNodeDidLoad()

@@ -321,6 +321,11 @@ public enum ProfileInfoRow: Equatable {
     /// Telepath: the date this user joined the group or channel the profile was opened from (`title`), formatted; a
     /// long press copies it.
     case telepathMemberJoined(title: String, date: String)
+    /// Telepath: the data center of the peer's profile photo in a row of its own (`text`: "2, Amsterdam"); a long press
+    /// copies `copyText` (the number).
+    case telepathDataCenter(text: String, copyText: String)
+    /// Telepath: "mutual contact", for a user who has this account in their contacts too.
+    case telepathMutualContact
 }
 
 /// A card before the info card, in today's order (A §2.1.1).

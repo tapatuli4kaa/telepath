@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import SwiftSignalKit
 
 /// Holds a ProMotion screen at its maximum refresh rate for the length of one interaction: a finger
 /// drag, a pan, or a bounded animation that follows one (a spring back, a menu opening).
@@ -18,13 +19,35 @@ import UIKit
 /// `hold(in:for:)` set. It does nothing on screens of 60 Hz and below and in Low Power Mode (which it
 /// also checks on every frame, so turning Low Power Mode on ends a running lease).
 public final class ProMotionRefreshRateLease {
+    // Telepath: low power mode as last read, kept by the power state notification. ProcessInfo's
+    // isLowPowerModeEnabled goes to the system's notification state, and it was read for every animation added
+    // (CAAnimationUtils), on every frame of every lease and on every change of the shared display link, all on the
+    // main thread.
+    private static let lowPowerModeState: Atomic<Bool> = {
+        let state = Atomic<Bool>(value: ProcessInfo.processInfo.isLowPowerModeEnabled)
+        let _ = NotificationCenter.default.addObserver(forName: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: nil, using: { _ in
+            ProMotionRefreshRateLease.refreshLowPowerMode()
+        })
+        return state
+    }()
+
+    /// Telepath: Low Power Mode, without a round trip to the system on each read.
+    public static var isLowPowerModeEnabled: Bool {
+        return self.lowPowerModeState.with { $0 }
+    }
+
+    /// Telepath: reads Low Power Mode from the system again (the power state notification does it).
+    public static func refreshLowPowerMode() {
+        let _ = self.lowPowerModeState.swap(ProcessInfo.processInfo.isLowPowerModeEnabled)
+    }
+
     /// The pinned range for the main screen, or nil where pinning must not happen: a screen of 60 Hz or
     /// less, iOS before 15, or Low Power Mode.
     public static func pinnedFrameRateRange(screen: UIScreen? = nil) -> CAFrameRateRange? {
         guard #available(iOS 15.0, iOSApplicationExtension 15.0, *) else {
             return nil
         }
-        if ProcessInfo.processInfo.isLowPowerModeEnabled {
+        if Self.isLowPowerModeEnabled {
             return nil
         }
         let maxFps = Float((screen ?? UIScreen.main).maximumFramesPerSecond)
@@ -100,7 +123,8 @@ public final class ProMotionRefreshRateLease {
             self.end()
             return
         }
-        if ProcessInfo.processInfo.isLowPowerModeEnabled {
+        // Telepath: the cached state, not ProcessInfo, on every frame.
+        if Self.isLowPowerModeEnabled {
             self.end()
             return
         }

@@ -281,6 +281,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.chatListController = chatListController
         self.accountSettingsController = accountSettingsController
         self.rootTabController = tabBarController
+        // Telepath: appearance ▸ tabs ▸ notification badge.
+        self.updateHiddenTabBarBadges()
         self.pushViewController(tabBarController, animated: false)
     }
         
@@ -313,6 +315,19 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     // Telepath: Appearance ▸ Tabs ▸ Show Tab Names and Wide Tab Bar, read again from `TelepathFlags`.
     public func updateTabBarSettings() {
         (self.rootTabController as? TabBarControllerImpl)?.updateTabBarSettings(showTabNames: TelepathFlags.showTabNames, wideTabBar: TelepathFlags.wideTabBar)
+        self.updateHiddenTabBarBadges()
+    }
+
+    // Telepath: appearance ▸ tabs ▸ notification badge: the chats and settings tabs leave out their badges as chosen.
+    private func updateHiddenTabBarBadges() {
+        var items: [UITabBarItem] = []
+        if !TelepathFlags.tabBarBadgeChats, let chatListController = self.chatListController {
+            items.append(chatListController.tabBarItem)
+        }
+        if !TelepathFlags.tabBarBadgeSettings, let accountSettingsController = self.accountSettingsController {
+            items.append(accountSettingsController.tabBarItem)
+        }
+        (self.rootTabController as? TabBarControllerImpl)?.updateHiddenTabBarBadges(items: items)
     }
 
     public func openChatsController(activateSearch: Bool, filter: ChatListSearchFilter = .chats, query: String? = nil) {

@@ -3,6 +3,8 @@ import UIKit
 import Display
 import ContextUI
 import TelegramPresentationData
+// Telepath: for `TelepathFlags`.
+import TelegramCore
 import PeerInfoPaneNode
 import ProfileModel
 
@@ -16,6 +18,8 @@ final class SettingsBarKeys {
     private var appliedIsEditing: Bool?
     private var appliedTheme: PresentationTheme?
     private var appliedStrings: PresentationStrings?
+    /// Telepath: the keys switched off in telepath ▸ appearance ▸ settings menu when the set was last applied.
+    private var appliedTelepathHiddenKeys: [PeerInfoHeaderNavigationButtonKey]?
     private var iconColor: UIColor?
     private var cachedResources: (theme: PresentationTheme, strings: PresentationStrings, resources: PeerInfoNavigationItemResources)?
 
@@ -61,7 +65,21 @@ final class SettingsBarKeys {
             return
         }
         // Applied again on a mode, theme or language change (the keys' titles: Edit, Cancel, Done).
-        if self.appliedIsEditing == isEditing && self.appliedTheme === presentationData.theme && self.appliedStrings === presentationData.strings {
+        // Telepath: search, the qr code and edit can be switched off (telepath ▸ appearance ▸ settings menu), as on
+        // today's settings screen; not while editing.
+        var telepathHiddenKeys: [PeerInfoHeaderNavigationButtonKey] = []
+        if !isEditing {
+            if !TelepathFlags.showsSettingsRow("search") {
+                telepathHiddenKeys.append(.search)
+            }
+            if !TelepathFlags.showsSettingsRow("qrCode") {
+                telepathHiddenKeys.append(.qrCode)
+            }
+            if !TelepathFlags.showsSettingsRow("editProfile") {
+                telepathHiddenKeys.append(.edit)
+            }
+        }
+        if self.appliedIsEditing == isEditing && self.appliedTheme === presentationData.theme && self.appliedStrings === presentationData.strings && self.appliedTelepathHiddenKeys == telepathHiddenKeys {
             if let buttonColor {
                 self.updateIconColor(buttonColor)
             }
@@ -70,10 +88,14 @@ final class SettingsBarKeys {
         self.appliedIsEditing = isEditing
         self.appliedTheme = presentationData.theme
         self.appliedStrings = presentationData.strings
+        self.appliedTelepathHiddenKeys = telepathHiddenKeys
         var flags = PeerInfoNavigationFlags()
         flags.isSettings = true
         flags.isEditing = isEditing
-        let set = peerInfoNavigationButtonSets(flags).normal
+        var set = peerInfoNavigationButtonSets(flags).normal
+        // Telepath
+        set.left.removeAll(where: { telepathHiddenKeys.contains($0) })
+        set.right.removeAll(where: { telepathHiddenKeys.contains($0) })
         if let slotKey = set.slotKey {
             self.iconButton.update(key: slotKey, strings: presentationData.strings)
             if let buttonColor {

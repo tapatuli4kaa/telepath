@@ -208,15 +208,11 @@ private final class PeerInfoScreenMemberItemNode: PeerInfoScreenItemNode {
         } else {
             itemHeight = .peerList
             // Telepath: when the member joined, instead of the presence line.
-            if TelepathSettings.showJoinDates, case let .channelMember(participant, _) = item.member, case let .member(_, invitedAt, _, _, _, _) = participant.participant, invitedAt > 0 {
-                // Telepath: "today at 14:22"; a channel's list says "subscribed", a group's says "joined".
-                let telepathStrings = TelepathStrings(presentationData.strings)
-                let dateString = telepathJoinDateShortString(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: invitedAt)
-                var isBroadcast = false
-                if case let .channel(channel) = item.enclosingPeer, case .broadcast = channel.info {
-                    isBroadcast = true
-                }
-                itemText = .text(isBroadcast ? telepathStrings.subscribed(dateString) : telepathStrings.joined(dateString), .secondary)
+            // Telepath: the creator too, on the chat's creation date (`telepathMemberListJoinTimestamp`).
+            if TelepathSettings.showJoinDates, case let .channelMember(participant, _) = item.member, let joinedAt = telepathMemberListJoinTimestamp(participant: participant.participant, enclosingPeer: item.enclosingPeer) {
+                // Telepath: "today 14:22", no word before the time; a channel's list says "subscribed", a group's says
+                // "joined".
+                itemText = .text(telepathMemberListJoinedText(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: joinedAt, enclosingPeer: item.enclosingPeer), .secondary)
             } else {
                 itemText = .presence
             }

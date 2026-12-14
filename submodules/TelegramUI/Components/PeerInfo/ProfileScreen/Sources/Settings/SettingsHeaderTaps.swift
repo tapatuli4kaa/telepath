@@ -20,7 +20,8 @@ extension SettingsScreen {
         }
         let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
         var actions: [ContextMenuAction] = []
-        if let phone = user.phone, !phone.isEmpty {
+        // Telepath: nothing to copy from a line that leaves the value out (`SettingsScreenComponent.View.statusText`).
+        if let phone = user.phone, !phone.isEmpty, !TelepathFlags.profileHidesInPlainText(.phone, own: true) {
             actions.append(ContextMenuAction(content: .text(title: presentationData.strings.Settings_CopyPhoneNumber, accessibilityLabel: presentationData.strings.Settings_CopyPhoneNumber), action: { [weak self] in
                 guard let self else {
                     return
@@ -30,7 +31,7 @@ extension SettingsScreen {
                 self.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_PhoneCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
             }))
         }
-        if let username = user.addressName, !username.isEmpty {
+        if let username = user.addressName, !username.isEmpty, !TelepathFlags.profileHidesInPlainText(.usernames, own: true) { // Telepath
             actions.append(ContextMenuAction(content: .text(title: presentationData.strings.Settings_CopyUsername, accessibilityLabel: presentationData.strings.Settings_CopyUsername), action: { [weak self] in
                 UIPasteboard.general.string = "@\(username)"
                 guard let self else {

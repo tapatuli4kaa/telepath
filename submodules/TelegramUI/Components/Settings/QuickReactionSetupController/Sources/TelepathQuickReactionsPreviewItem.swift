@@ -281,10 +281,10 @@ private final class TelepathQuickReactionsPreviewItemNode: ListViewItemNode {
             peers[authorPeer.id] = authorPeer
             let messages = EngineSimpleDictionary<EngineMessage.Id, EngineRawMessage>()
 
-            let message = EngineRawMessage(stableId: 1, stableVersion: 0, id: EngineMessage.Id(peerId: groupPeerId, namespace: 0, id: 1), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 66000, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: authorPeer, text: item.messageText, attributes: [], media: [], peers: peers, associatedMessages: messages, associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+            let message = EngineRawMessage(stableId: 1, stableVersion: 0, id: EngineMessage.Id(peerId: groupPeerId, namespace: 0, id: 1), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: telepathQuickReactionsPreviewTimestamp(), flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: authorPeer, text: item.messageText, attributes: [], media: [], peers: peers, associatedMessages: messages, associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
 
             let messageItem = item.context.sharedContext.makeChatMessagePreviewItem(context: item.context, messages: [EngineMessage(message)], theme: theme, strings: presentationData.strings, wallpaper: presentationData.chatWallpaper, fontSize: presentationData.chatFontSize, chatBubbleCorners: presentationData.chatBubbleCorners, dateTimeFormat: presentationData.dateTimeFormat, nameOrder: presentationData.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: currentBackgroundNode, availableReactions: nil, accountPeer: nil, isCentered: false, isPreview: true, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
-            let headerItem = item.context.sharedContext.makeChatMessageAvatarHeaderItem(context: item.context, timestamp: 66000, peer: EnginePeer(authorPeer), message: EngineMessage(message), theme: theme, strings: presentationData.strings, wallpaper: presentationData.chatWallpaper, fontSize: presentationData.chatFontSize, chatBubbleCorners: presentationData.chatBubbleCorners, dateTimeFormat: presentationData.dateTimeFormat, nameOrder: presentationData.nameDisplayOrder)
+            let headerItem = item.context.sharedContext.makeChatMessageAvatarHeaderItem(context: item.context, timestamp: telepathQuickReactionsPreviewTimestamp(), peer: EnginePeer(authorPeer), message: EngineMessage(message), theme: theme, strings: presentationData.strings, wallpaper: presentationData.chatWallpaper, fontSize: presentationData.chatFontSize, chatBubbleCorners: presentationData.chatBubbleCorners, dateTimeFormat: presentationData.dateTimeFormat, nameOrder: presentationData.nameDisplayOrder)
 
             let messageParams = ListViewItemLayoutParams(width: params.width, leftInset: params.leftInset, rightInset: params.rightInset, availableHeight: params.availableHeight)
 
@@ -555,4 +555,13 @@ public func telepathMoveQuickReaction(reactions: [MessageReaction.Reaction], fro
     let reaction = updated.remove(at: fromIndex)
     updated.insert(reaction, at: toIndex)
     TelepathFlags.quickReactions = updated.compactMap(TelepathFlags.formatQuickReaction)
+}
+
+/// the preview message's time: 7:40 am on the device's clock, which the message draws as the chat draws any time
+/// (12 or 24 hours, as the app's time format is). a day early in 1970, past any time zone's offset.
+private func telepathQuickReactionsPreviewTimestamp() -> Int32 {
+    let day: Int32 = 2 * 24 * 60 * 60
+    let localTime: Int32 = 7 * 60 * 60 + 40 * 60
+    let offset = Int32(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: Double(day))))
+    return day + localTime - offset
 }

@@ -184,6 +184,10 @@ final class ProfileScreenComponent: Component {
             return "telepathJoined"
         case .telepathMemberJoined:
             return "telepathMemberJoined"
+        case .telepathDataCenter:
+            return "telepathDataCenter"
+        case .telepathMutualContact:
+            return "telepathMutualContact"
         }
     }
 
@@ -242,6 +246,11 @@ final class ProfileScreenComponent: Component {
         var expandedRowIds: Set<String>
         /// The rows drawn by views of their own (business hours, location), by row id.
         var customRows: [String: ProfileInfoRowCustomContent] = [:]
+        /// Telepath: the page is this account's own (My Profile, the account's Saved Messages aside), for the values kept
+        /// out of sight as chosen in telepath ▸ accounts.
+        var telepathIsOwnPeer: Bool = false
+        /// Telepath: the data center shown in the ID's row (" (DC 2, Amsterdam)"), after the ID; nil for none.
+        var telepathIdSuffix: String? = nil
     }
 
     /// A value with its entities, in today's fonts for `fontSize`.
@@ -259,6 +268,8 @@ final class ProfileScreenComponent: Component {
             let value: String
             var extra: String?
             var handleSpoilers = false
+            // Telepath: `Row.isCaptureProtected`.
+            var isCaptureProtected = false
             var valueText: NSAttributedString?
             var extraText: NSAttributedString?
             var collapse: ProfileInfoCardView.Collapse?
@@ -267,13 +278,28 @@ final class ProfileScreenComponent: Component {
             case let .phone(phone, isAnonymous):
                 label = isAnonymous ? strings.UserInfo_AnonymousNumberLabel : strings.ContactInfo_PhoneLabelMobile
                 value = phone
+                // Telepath: covered by a spoiler until tapped, or kept out of screen capture (telepath ▸ accounts).
+                let telepathCovering = TelepathFlags.profileCovering(.phone, own: textContext.telepathIsOwnPeer)
+                if telepathCovering.spoiler {
+                    handleSpoilers = true
+                    valueText = ProfileScreenComponent.telepathSpoilerText(phone, spoilerLength: (phone as NSString).length, color: colors.value)
+                }
+                isCaptureProtected = telepathCovering.onCapture
             case let .username(main, additional):
                 // Today's username (`PeerInfoProfileItems.swift:199-230`, `textColor: .accent`): in the accent colour, as
                 // the links and the "also @…" mentions under it are.
                 label = strings.Profile_Username
                 value = "@\(main)"
                 valueText = NSAttributedString(string: value, attributes: ProfileInfoCardView.valueAttributes(color: colors.accentAction))
-                extra = additional.isEmpty ? nil : strings.Profile_AdditionalUsernames(additional.map { "@\($0)" }.joined(separator: ", ")).string
+                // Telepath: covered by a spoiler until tapped, or kept out of screen capture (telepath ▸ accounts); a
+                // spoiler covers the main username only, so the others are left out while it is on.
+                let telepathCovering = TelepathFlags.profileCovering(.usernames, own: textContext.telepathIsOwnPeer)
+                if telepathCovering.spoiler {
+                    handleSpoilers = true
+                    valueText = ProfileScreenComponent.telepathSpoilerText(value, spoilerLength: (value as NSString).length, color: colors.accentAction)
+                }
+                isCaptureProtected = telepathCovering.onCapture
+                extra = (additional.isEmpty || telepathCovering.spoiler) ? nil : strings.Profile_AdditionalUsernames(additional.map { "@\($0)" }.joined(separator: ", ")).string
                 if let extra {
                     extraText = ProfileScreenComponent.entityText(extra, entities: generateTextEntities(extra, enabledTypes: [.mention]), color: colors.value, linkColor: colors.accentAction, fontSize: 15.0, underlineLinks: false)
                 }
@@ -363,7 +389,23 @@ final class ProfileScreenComponent: Component {
                 value = strings.GroupInfo_ScamGroupWarning
             case let .peerId(id):
                 label = TelepathStrings(strings).peerIdLabel
-                value = id
+                // Telepath: the data center after the ID when it shares the row; the ID covered by a spoiler or kept out of
+                // screen capture as chosen in telepath ▸ accounts (the row is left out for "full" by the page).
+                value = id + (textContext.telepathIdSuffix ?? "")
+                let telepathCovering = TelepathFlags.profileCovering(.id, own: textContext.telepathIsOwnPeer)
+                if telepathCovering.spoiler {
+                    handleSpoilers = true
+                    valueText = ProfileScreenComponent.telepathSpoilerText(value, spoilerLength: (id as NSString).length, color: colors.value)
+                }
+                isCaptureProtected = telepathCovering.onCapture
+            case let .telepathDataCenter(text, _):
+                // Telepath
+                label = TelepathStrings(strings).dataCenterLabel
+                value = text
+            case .telepathMutualContact:
+                // Telepath
+                label = ""
+                value = TelepathStrings(strings).mutualContactText
             case let .telepathJoined(date):
                 // Telepath
                 label = TelepathStrings(strings).joinedDateLabel
@@ -403,6 +445,7 @@ final class ProfileScreenComponent: Component {
                 icon: icon,
                 collapse: collapse,
                 handleSpoilers: handleSpoilers,
+                isCaptureProtected: isCaptureProtected, // Telepath
                 hasTap: interaction.tap != .none,
                 hasMenu: !interaction.menu.isEmpty,
                 accessibilityLabel: label.isEmpty ? value : "\(label), \(value)",
@@ -425,6 +468,13 @@ final class ProfileScreenComponent: Component {
             }
             return (cardRow, interaction)
         }
+    }
+
+    /// Telepath: a value whose first `spoilerLength` characters are covered by a spoiler, in today's value font.
+    static func telepathSpoilerText(_ text: String, spoilerLength: Int, color: UIColor) -> NSAttributedString {
+        let length = min(spoilerLength, (text as NSString).length)
+        let entities: [MessageTextEntity] = length > 0 ? [MessageTextEntity(range: 0 ..< length, type: .Spoiler)] : []
+        return ProfileScreenComponent.entityText(text, entities: entities, color: color, linkColor: color, fontSize: 17.0)
     }
 
     /// Today's `stringForCallType`, from the call's kind (report I §7).
@@ -1360,6 +1410,8 @@ final class ProfileScreenComponent: Component {
                     viewerIsPremium: component.context.isPremium,
                     expandedRowIds: self.expandedRowIds
                 )
+                // Telepath: the values kept out of sight follow this account's own choices on its own page.
+                textContext.telepathIsOwnPeer = component.data?.peer?.id == component.context.account.peerId
                 if content.infoRows.contains(.businessHours), let businessHours = (component.data?.cachedData as? CachedUserData)?.businessHours {
                     let rowContent = self.businessHoursContent ?? {
                         let rowContent = ProfileBusinessHoursRowContent()
@@ -1401,21 +1453,53 @@ final class ProfileScreenComponent: Component {
                 }
                 // The rows' text is built in the sentinel colours, the same in both looks; the cards draw it in `cardColors`
                 // as layers whose colours animate on the look switch (`ProfileInfoRowView.tinted`).
-                // Telepath: the peer's ID and the join dates in a card of their own under the info card, as the classic
-                // profile shows them.
+                // Telepath: the peer's ID, its data center and the mutual contact line in a card of their own under the
+                // info card, as the classic profile shows them; the join dates in another card above it.
                 let shownInfoRows = content.infoRows
                 var telepathRows: [ProfileInfoRow] = []
+                var telepathJoinRows: [ProfileInfoRow] = []
                 if TelepathSettings.showPeerIds, let peer = component.data?.peer {
-                    telepathRows.append(.peerId(TelepathSettings.displayId(peer.id)))
+                    let telepathStrings = TelepathStrings(environment.strings)
+                    let telepathIdCovering = TelepathFlags.profileCovering(.id, own: peer.id == component.context.account.peerId)
+                    // Telepath: the data center of the peer's profile photo, in the ID's row ("123 (DC 2, Amsterdam)") or
+                    // in one of its own.
+                    var telepathDataCenterId: Int?
+                    if TelepathFlags.showDataCenter, let smallProfileImage = peer.smallProfileImage, let resource = smallProfileImage.resource as? CloudPeerPhotoSizeMediaResource {
+                        telepathDataCenterId = resource.datacenterId
+                    }
+                    let telepathDataCenterInIdRow = !telepathIdCovering.full && TelepathFlags.showDataCenterWithId && telepathDataCenterId != nil
+                    if !telepathIdCovering.full {
+                        if telepathDataCenterInIdRow, let dcId = telepathDataCenterId {
+                            if let city = telepathStrings.dataCenterCity(dcId)?.components(separatedBy: ",").first {
+                                textContext.telepathIdSuffix = " (DC \(dcId), \(city))"
+                            } else {
+                                textContext.telepathIdSuffix = " (DC \(dcId))"
+                            }
+                        }
+                        telepathRows.append(.peerId(TelepathSettings.displayId(peer.id)))
+                    }
+                    if !telepathDataCenterInIdRow, let dcId = telepathDataCenterId {
+                        let dcDisplayText: String
+                        if let city = telepathStrings.dataCenterCity(dcId) {
+                            dcDisplayText = "\(dcId), \(city)"
+                        } else {
+                            dcDisplayText = "\(dcId)"
+                        }
+                        telepathRows.append(.telepathDataCenter(text: dcDisplayText, copyText: "\(dcId)"))
+                    }
                 }
-                // Telepath: the join dates after it, once known: this account's in the channel or group shown (not on a
-                // topic, which would repeat the group's), and the user's in the chat the profile was opened from.
+                // Telepath: "mutual contact", only when the user really has this account in their contacts too.
+                if TelepathFlags.showMutualContact, case let .user(user) = component.data?.peer, user.flags.contains(.mutualContact), !user.isDeleted, user.botInfo == nil, user.id != component.context.account.peerId {
+                    telepathRows.append(.telepathMutualContact)
+                }
+                // Telepath: the join dates, once known: this account's in the channel or group shown (not on a topic,
+                // which would repeat the group's), and the user's in the chat the profile was opened from.
                 if TelepathSettings.showJoinDates {
                     if let data = component.data, data.threadData == nil, let joinedTimestamp = telepathOwnJoinedTimestamp(data: data, accountPeerId: component.context.account.peerId) {
-                        telepathRows.append(.telepathJoined(telepathJoinDateString(timestamp: joinedTimestamp, dateTimeFormat: component.presentationData.dateTimeFormat)))
+                        telepathJoinRows.append(.telepathJoined(telepathJoinDateString(timestamp: joinedTimestamp, dateTimeFormat: component.presentationData.dateTimeFormat)))
                     }
                     if let memberJoined = self.controller?.telepathMemberJoined {
-                        telepathRows.append(.telepathMemberJoined(title: memberJoined.title, date: telepathJoinDateString(timestamp: memberJoined.timestamp, dateTimeFormat: component.presentationData.dateTimeFormat)))
+                        telepathJoinRows.append(.telepathMemberJoined(title: memberJoined.title, date: telepathJoinDateString(timestamp: memberJoined.timestamp, dateTimeFormat: component.presentationData.dateTimeFormat)))
                     }
                 }
                 let infoRows = ProfileScreenComponent.infoRows(shownInfoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
@@ -1483,13 +1567,14 @@ final class ProfileScreenComponent: Component {
                 if let peer = component.data?.peer, component.data?.threadData == nil, let telepathBadgeId = TelepathBadgeStore.badgeId(peer: peer), let telepathBadge = TelepathBadgeStore.shared.descriptionBadge(userId: telepathBadgeId), let telepathBadgeTitle = telepathBadge.title {
                     stackSections.append(ProfileSectionStackView.Section(id: "telepathBadge", header: nil, rows: [], footer: .verification(PeerVerification(botId: peer.id, iconFileId: telepathBadge.customEmojiFileId, description: telepathBadgeTitle, descriptionEntities: []))))
                 }
-                if !telepathRows.isEmpty {
+                // Telepath: the join dates first, in a card of their own above the ID's.
+                for (telepathSectionId, telepathSectionRows) in [("telepathJoined", telepathJoinRows), ("telepathInfo", telepathRows)] where !telepathSectionRows.isEmpty {
                     var rows: [ProfileInfoCardView.Row] = []
-                    for item in ProfileScreenComponent.infoRows(telepathRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels) {
+                    for item in ProfileScreenComponent.infoRows(telepathSectionRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels) {
                         rows.append(item.row)
                         infoInteractions[item.row.id] = item.interaction
                     }
-                    stackSections.append(ProfileSectionStackView.Section(id: "telepathInfo", header: nil, rows: rows, footer: nil))
+                    stackSections.append(ProfileSectionStackView.Section(id: telepathSectionId, header: nil, rows: rows, footer: nil))
                 }
                 for section in content.sections {
                     var rows: [ProfileInfoCardView.Row] = []
@@ -2628,7 +2713,8 @@ final class ProfileScreenComponent: Component {
 
             var bottom = fieldsTop + fieldsHeight
             var myProfileNameHelpKey: String?
-            if session.myProfile != nil {
+            // Telepath: the explanatory lines under the fields can be switched off (telepath ▸ appearance ▸ settings menu).
+            if session.myProfile != nil, telepathShowsProfileEditDescriptions {
                 // My Profile's (slice 7b, today's `EditProfile_NameAndPhotoOrVideoHelp` under the names).
                 let key = "nameHelp"
                 myProfileNameHelpKey = key

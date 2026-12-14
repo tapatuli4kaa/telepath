@@ -109,8 +109,10 @@ public final class SharedDisplayLinkDriver {
             self.isInForeground = true
             self.update()
         })
-        // Telepath: a pinned range is dropped (or restored) as soon as Low Power Mode changes.
+        // Telepath: a pinned range is dropped (or restored) as soon as Low Power Mode changes. the cached state is read
+        // again first: this observer may run before the one that keeps it.
         let _ = NotificationCenter.default.addObserver(forName: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main, using: { [weak self] _ in
+            ProMotionRefreshRateLease.refreshLowPowerMode()
             self?.requestUpdate()
         })
         let _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil, using: { [weak self] _ in
@@ -195,7 +197,7 @@ public final class SharedDisplayLinkDriver {
                     // A scrolling list needs the high-rate hint while the finger is moving
                     // as well as during deceleration. Other clients retain adaptive timing.
                     // Telepath: never in Low Power Mode, which the system means to cap the rate.
-                    if requiresMaximumFrameRate && !ProcessInfo.processInfo.isLowPowerModeEnabled {
+                    if requiresMaximumFrameRate && !ProMotionRefreshRateLease.isLowPowerModeEnabled {
                         frameRateRange = CAFrameRateRange(minimum: maxFps, maximum: maxFps, preferred: maxFps)
                     }
                 }

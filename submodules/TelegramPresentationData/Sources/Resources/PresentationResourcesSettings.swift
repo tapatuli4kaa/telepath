@@ -132,8 +132,21 @@ public struct PresentationResourcesSettings {
     public static let powerSaving = renderSettingsIcon(name: "Item List/Icons/PowerSaving", backgroundColors: [colorOrange])
     public static let business = renderSettingsIcon(name: "Item List/Icons/Business", backgroundColors: [UIColor(rgb: 0xA95CE3), UIColor(rgb: 0xF16B80)])
     public static let myProfile = renderSettingsIcon(name: "Item List/Icons/Profile", backgroundColors: [colorRed])
-    // Telepath: placeholder icon of the client settings row until the real one is drawn.
-    public static let telepath = renderSettingsIcon(name: "Item List/Icons/Appearance", backgroundColors: [UIColor(rgb: 0x7B5CFF), UIColor(rgb: 0xD04FE0)])
+    // Telepath: the client settings row shows the app's picture, rounded like the other icons.
+    public static let telepath: UIImage? = {
+        guard let image = UIImage(bundleImageName: "Item List/Icons/TelepathAvatar") else {
+            return renderSettingsIcon(name: "Item List/Icons/Appearance", backgroundColors: [UIColor(rgb: 0x7B5CFF), UIColor(rgb: 0xD04FE0)])
+        }
+        return generateImage(CGSize(width: 30.0, height: 30.0), rotatedContext: { size, context in
+            let bounds = CGRect(origin: CGPoint(), size: size)
+            context.clear(bounds)
+            context.addPath(UIBezierPath(roundedRect: bounds, cornerRadius: 8.0).cgPath)
+            context.clip()
+            UIGraphicsPushContext(context)
+            image.draw(in: bounds)
+            UIGraphicsPopContext()
+        })
+    }()
     
     public static let birthday = renderSettingsIcon(name: "Item List/Icons/Cake", backgroundColors: [colorBlue])
     public static let aiTools = renderSettingsIcon(name: "Item List/Icons/AITools", backgroundColors: [colorPurple])

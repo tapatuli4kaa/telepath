@@ -1,4 +1,5 @@
 import Foundation
+import TelegramCore
 import TelegramPresentationData
 import TextFormat
 
@@ -22,4 +23,55 @@ public func telepathJoinDateFullString(dateTimeFormat: PresentationDateTimeForma
     let dateString = stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: telepathFullYearDateTimeFormat(dateTimeFormat))
     let timeString = stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: timeinfo.tm_sec, dateTimeFormat: dateTimeFormat, formatAsPlainText: true)
     return dateString + " " + timeString
+}
+
+/// Telepath: a join date in a member list, with no word between the day and the time and the clock's am or pm as
+/// uppercase as the device writes it: "today 14:22", "yesterday 3:25 PM", "27.10.2026 3:25 PM" (the full year).
+public func telepathJoinDateListString(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, timestamp: Int32) -> String {
+    var t = time_t(timestamp)
+    var timeinfo = tm()
+    localtime_r(&t, &timeinfo)
+    var now = time_t(Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970))
+    var timeinfoNow = tm()
+    localtime_r(&now, &timeinfoNow)
+
+    let telepathStrings = TelepathStrings(strings)
+    let timeString = stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, dateTimeFormat: dateTimeFormat)
+    let dayString: String
+    if timeinfo.tm_year == timeinfoNow.tm_year && timeinfo.tm_yday == timeinfoNow.tm_yday {
+        dayString = telepathStrings.joinDateToday
+    } else if timeinfo.tm_year == timeinfoNow.tm_year && timeinfo.tm_yday == timeinfoNow.tm_yday - 1 {
+        dayString = telepathStrings.joinDateYesterday
+    } else if timeinfo.tm_year == timeinfoNow.tm_year - 1 && timeinfo.tm_mon == 11 && timeinfo.tm_mday == 31 && timeinfoNow.tm_yday == 0 {
+        dayString = telepathStrings.joinDateYesterday
+    } else {
+        dayString = stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: telepathFullYearDateTimeFormat(dateTimeFormat))
+    }
+    return dayString + " " + timeString
+}
+
+/// Telepath: when a member of a group or channel list joined it. The creator has no membership date from the server, so
+/// the chat's creation date stands in for them (`TelegramChannel.creationDate`, as `TelepathJoinDateStore` does for the
+/// creator's profile). Nil without a date.
+public func telepathMemberListJoinTimestamp(participant: ChannelParticipant, enclosingPeer: EnginePeer?) -> Int32? {
+    switch participant {
+    case let .member(_, invitedAt, _, _, _, _):
+        return invitedAt > 0 ? invitedAt : nil
+    case .creator:
+        if case let .channel(channel) = enclosingPeer, channel.creationDate > 0 {
+            return channel.creationDate
+        }
+        return nil
+    }
+}
+
+/// Telepath: the line under a member's name in a group's or channel's member list: "joined today 14:22", or
+/// "subscribed …" in a channel's list.
+public func telepathMemberListJoinedText(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, timestamp: Int32, enclosingPeer: EnginePeer?) -> String {
+    let telepathStrings = TelepathStrings(strings)
+    let dateString = telepathJoinDateListString(strings: strings, dateTimeFormat: dateTimeFormat, timestamp: timestamp)
+    if case let .channel(channel) = enclosingPeer, case .broadcast = channel.info {
+        return telepathStrings.memberListSubscribed(dateString)
+    }
+    return telepathStrings.memberListJoined(dateString)
 }
