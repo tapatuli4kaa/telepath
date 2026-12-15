@@ -239,7 +239,10 @@ final class NavigationTransitionCoordinator {
             self.navigationBarTransitionLayer?.beginTransition(isInteractive: self.isInteractive, toTop: self.transition == .Push)
         }
         
-        self.frameRateLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { _ in })
+        // Telepath: the transition pins the screen's full rate on promotion (the driver never pins in low power mode). a
+        // swipe back moves both screens frame by frame from the finger, and the 30-120 range of a plain .max link let the
+        // system run it at 60-80 hz. the link lives as long as this coordinator, as before.
+        self.frameRateLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, requiresMaximumFrameRate: true, { _ in })
         self.clock.ended = { [weak self] in
             self?.progressCurveEnded()
         }

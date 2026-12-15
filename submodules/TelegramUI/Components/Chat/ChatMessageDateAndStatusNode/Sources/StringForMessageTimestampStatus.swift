@@ -164,7 +164,8 @@ public func stringForMessageTimestampStatus(
         timestamp = orignalDate
     }
     
-    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: TelepathSettings.showMessageSeconds)
+    // Telepath: "seconds in times" ▸ "in message bubbles".
+    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: showsTimestampSeconds(in: .bubbles))
     if timestamp == scheduleWhenOnlineTimestamp {
         dateText = "         "
     }
@@ -226,17 +227,19 @@ public func stringForMessageTimestampStatus(
         } else {
             dayText = strings.Date_ChatDateHeaderYear(monthAtIndex(Int(timeinfo.tm_mon), strings: strings), "\(timeinfo.tm_mday)", "\(1900 + timeinfo.tm_year)").string
         }
+        // Telepath: the full date in a bubble follows the bubbles' place of "seconds in times" too.
+        let formattedTime = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: showsTimestampSeconds(in: .bubbles))
         if isFullEditedDate {
             if dayText.isEmpty {
-                dateText = strings.Message_EditTodayFullDateFormat(stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)).string
+                dateText = strings.Message_EditTodayFullDateFormat(formattedTime).string
             } else {
-                dateText = strings.Message_EditFullDateFormat(dayText, stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)).string
+                dateText = strings.Message_EditFullDateFormat(dayText, formattedTime).string
             }
         } else {
-            dateText = strings.Message_FullDateFormat(dayText, stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)).string
+            dateText = strings.Message_FullDateFormat(dayText, formattedTime).string
         }
     } else if let forwardInfo = message.forwardInfo, forwardInfo.flags.contains(.isImported) {
-        dateText = strings.Message_ImportedDateFormat(dateStringForDay(strings: strings, dateTimeFormat: dateTimeFormat, timestamp: forwardInfo.date), stringForMessageTimestamp(timestamp: forwardInfo.date, dateTimeFormat: dateTimeFormat), dateText).string
+        dateText = strings.Message_ImportedDateFormat(dateStringForDay(strings: strings, dateTimeFormat: dateTimeFormat, timestamp: forwardInfo.date), stringForMessageTimestamp(timestamp: forwardInfo.date, dateTimeFormat: dateTimeFormat, withSeconds: showsTimestampSeconds(in: .bubbles)), dateText).string // Telepath: seconds as in bubbles
     }
     
     var authorTitle = messageTimestampStatusAuthorTitle(context: context, message: message, strings: strings, nameDisplayOrder: nameDisplayOrder)

@@ -30,6 +30,9 @@ public func openUserGeneratedUrl(
     concealedAlertOption: OpenUserGeneratedUrlConcealedAlertOption? = nil,
     fullUrl: Bool = false
 ) -> Disposable {
+    // telepath: whether the tapped link's own text differs from its address, as the caller saw it (before the checks
+    // below widen it); a link that shows its address cannot be disguised, whatever another link to it said.
+    let telepathLinkTextDiffers = concealed
     var concealed = concealed
 
     var presentationData = context.sharedContext.currentPresentationData.with { $0 }
@@ -113,6 +116,35 @@ public func openUserGeneratedUrl(
         if case .proxy = parsedUrl {
             concealed = true
         }
+    }
+
+    // telepath: a link whose text is an address on another host (recorded when the message text was formatted, see
+    // `telepathNoteMisleadingLink`) asks first, with a warning naming both addresses ("warn about disguised links").
+    // only a link whose text is not its address can be one: a plain address, or a link showing it, opens as before.
+    if TelepathFlags.warnMisleadingLinks, telepathLinkTextDiffers, let linkText = telepathMisleadingLinkText(for: url), let destination = telepathMisleadingLinkDestination(text: linkText, url: url) {
+        var updatedPresentationDataSignal = context.sharedContext.presentationData
+        if forceDark {
+            updatedPresentationDataSignal = .single(presentationData)
+        }
+        let disposable = MetaDisposable()
+        let controller = telepathMisleadingLinkWarningController(
+            presentationData: presentationData,
+            updatedPresentationData: updatedPresentationDataSignal,
+            linkText: linkText,
+            destination: destination,
+            open: {
+                if let loginPartUrl {
+                    noteLoginPartConfirmed(loginPartUrl)
+                }
+                disposable.set(openImpl())
+            }
+        )
+        controller.dismissed = { _ in
+            alertDisplayUpdated?(nil)
+        }
+        present(controller)
+        alertDisplayUpdated?(controller)
+        return disposable
     }
 
     if concealed && !skipConcealedAlert {
@@ -208,6 +240,55 @@ public func openLinkConfirmationController(
         actions: [
             .init(title: presentationData.strings.Common_Cancel),
             .init(title: presentationData.strings.OpenLinkConfirmation_Open, type: .default, action: {
+                open()
+            }),
+        ],
+        updatedPresentationData: (presentationData, updatedPresentationData)
+    )
+}
+
+/// telepath: the prompt for a link whose text names one address and opens another: what the text says, and where the
+/// link really goes. both addresses get the same cleanup as the ordinary prompt's.
+public func telepathMisleadingLinkWarningController(
+    presentationData: PresentationData,
+    updatedPresentationData: Signal<PresentationData, NoError>,
+    linkText: String,
+    destination: String,
+    open: @escaping () -> Void
+) -> AlertScreen {
+    func shown(_ value: String) -> String {
+        var value = value
+        let maxLength = 180
+        if value.count > maxLength {
+            value = String(value[..<value.index(value.startIndex, offsetBy: maxLength - 2)]) + "..."
+        }
+        value = value.replacingOccurrences(of: "\u{202e}", with: "")
+        return (try? punycodedFullURLString(value)) ?? value
+    }
+
+    let strings = TelepathStrings(presentationData.strings)
+    var content: [AnyComponentWithIdentity<AlertComponentEnvironment>] = []
+    content.append(AnyComponentWithIdentity(id: "title", component: AnyComponent(AlertTitleComponent(title: strings.misleadingLinkTitle, alignment: .center))))
+    content.append(AnyComponentWithIdentity(id: "text", component: AnyComponent(AlertTextComponent(
+        content: .plain(strings.misleadingLinkText(shown(linkText))),
+        alignment: .center,
+        color: .destructive,
+        insets: UIEdgeInsets(top: 4.0, left: 4.0, bottom: 0.0, right: 4.0)
+    ))))
+    content.append(AnyComponentWithIdentity(id: "destination", component: AnyComponent(AlertTextComponent(
+        content: .plain(shown(destination)),
+        alignment: .center,
+        color: .primary,
+        style: .background(.default),
+        insets: UIEdgeInsets(top: 9.0, left: 4.0, bottom: 0.0, right: 4.0)
+    ))))
+
+    return AlertScreen(
+        configuration: .init(allowInputInset: true),
+        content: content,
+        actions: [
+            .init(title: presentationData.strings.Common_Cancel),
+            .init(title: presentationData.strings.OpenLinkConfirmation_Open, type: .destructive, action: {
                 open()
             }),
         ],

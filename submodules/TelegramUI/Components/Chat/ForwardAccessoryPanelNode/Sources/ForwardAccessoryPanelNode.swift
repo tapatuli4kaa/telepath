@@ -356,7 +356,12 @@ public final class ForwardAccessoryPanelNode: AccessoryPanelNode {
             text = NSMutableAttributedString(attributedString: NSAttributedString(string: self.strings.Conversation_ForwardFrom(authors).string, font: Font.regular(15.0), textColor: self.theme.chat.inputPanel.secondaryTextColor))
         }
         
-        if interfaceState.interfaceState.forwardOptionsState?.hideNames == true {
+        if interfaceState.interfaceState.forwardOptionsState?.telepathEditsText(forwardMessageIds: interfaceState.interfaceState.forwardMessageIds) != nil {
+            // Telepath: "edit text when forwarding": the composer holds the text that is sent, as a new message, so the
+            // sender is gone whatever the options say.
+            richAccessibilityText = nil
+            text = NSMutableAttributedString(attributedString: NSAttributedString(string: TelepathStrings(self.strings).forwardTextEdited, font: Font.regular(15.0), textColor: self.theme.chat.inputPanel.secondaryTextColor))
+        } else if interfaceState.interfaceState.forwardOptionsState?.hideNames == true {
             richAccessibilityText = nil
             text = NSMutableAttributedString(attributedString: NSAttributedString(string: self.strings.Conversation_ForwardOptions_SenderNamesRemoved, font: Font.regular(15.0), textColor: self.theme.chat.inputPanel.secondaryTextColor))
         }

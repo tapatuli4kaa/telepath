@@ -5,6 +5,7 @@ import Display
 import libprisma
 import SwiftSignalKit
 import TelegramPresentationData
+import UrlWhitelist
 
 /// `range` widened so that neither end falls between the two halves of a surrogate pair. `range` must lie inside
 /// `string`; an empty range only has its location moved.
@@ -343,6 +344,16 @@ public func stringWithAppliedEntities(_ text: String, entities: [MessageTextEnti
                     string.addAttribute(NSAttributedString.Key.link, value: url, range: range)
                 } else {
                     string.addAttribute(NSAttributedString.Key(rawValue: TelegramTextAttributes.URL), value: url, range: range)
+                    // telepath: a link whose text is another address is recorded and drawn in red. no mark is inserted:
+                    // the string must keep message.text's length, since selection, quotes and quote highlights take
+                    // their offsets from it.
+                    if TelepathFlags.warnMisleadingLinks, range.length > 0 {
+                        let linkText = nsString!.substring(with: range)
+                        if telepathMisleadingLinkDestination(text: linkText, url: url) != nil {
+                            telepathNoteMisleadingLink(url: url, text: linkText)
+                            string.addAttribute(NSAttributedString.Key.foregroundColor, value: UIColor(rgb: 0xff3b30), range: range)
+                        }
+                    }
                 }
             case .Bold:
                 addFontAttributes(range, .bold)
@@ -480,6 +491,11 @@ public func stringWithAppliedEntities(_ text: String, entities: [MessageTextEnti
                 }
                 string.addAttribute(NSAttributedString.Key(rawValue: TelegramTextAttributes.TonAddress), value: TelegramTonAddress(address: address, range: range), range: range)
             case .Spoiler:
+                // telepath: "disable spoilers for text" renders the range as plain text, except in the telegram
+                // notifications chat, whose spoilers cover login codes.
+                if TelepathFlags.disableTextSpoilers && !(message?.id.peerId.isTelegramNotifications ?? false) {
+                    break
+                }
                 if external {
                     string.addAttribute(NSAttributedString.Key.backgroundColor, value: UIColor.gray, range: range)
                 } else {

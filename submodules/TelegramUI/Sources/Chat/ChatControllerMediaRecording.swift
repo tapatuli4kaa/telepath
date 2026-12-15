@@ -38,6 +38,8 @@ import LegacyMediaPickerUI
 import Emoji
 import PeerAvatarGalleryUI
 import PeerInfoUI
+// Telepath: the camera a round video starts with.
+import Camera
 import RaiseToListen
 import UrlHandling
 import AvatarNode
@@ -146,7 +148,36 @@ extension ChatControllerImpl {
         }
     }
     
-    func requestVideoRecorder() {
+    // Telepath: `initialCameraPosition`, the camera picked for this round video ("select camera"; nil: the default one),
+    // and `startLocked`, a recording that starts hands-free because the finger left the button for the picker.
+    func requestVideoRecorder(initialCameraPosition: Camera.Position? = nil, startLocked: Bool = false) {
+        // Telepath: "select camera" asks which camera to film with before each round video.
+        if TelepathFlags.roundVideoSelectCamera && initialCameraPosition == nil && self.videoRecorderValue == nil {
+            let strings = TelepathStrings(self.presentationData.strings)
+            let items: [ContextMenuItem] = [
+                .action(ContextMenuActionItem(text: strings.recordingRearCamera, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Camera"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] _, dismiss in
+                    dismiss(.default)
+                    self?.requestVideoRecorder(initialCameraPosition: .back, startLocked: true)
+                })),
+                .action(ContextMenuActionItem(text: strings.recordingFrontCamera, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/User"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] _, dismiss in
+                    dismiss(.default)
+                    self?.requestVideoRecorder(initialCameraPosition: .front, startLocked: true)
+                }))
+            ]
+            let sourceView: UIView = self.chatDisplayNode.textInputPanelNode?.micButton ?? self.chatDisplayNode.view
+            let controller = makeContextController(
+                presentationData: self.presentationData,
+                source: .reference(ChatControllerContextReferenceContentSource(controller: self, sourceView: sourceView, insets: UIEdgeInsets(), actionsOnTop: true)),
+                items: .single(ContextController.Items(content: .list(items))),
+                gesture: nil
+            )
+            self.present(controller, in: .window(.root))
+            return
+        }
         if self.videoRecorderValue == nil {
             if let currentInputPanelFrame = self.chatDisplayNode.currentInputPanelFrame() {
                 if self.recorderFeedback == nil {
@@ -174,11 +205,17 @@ extension ChatControllerImpl {
                     isBot = true
                 }
                 
+                // Telepath: the picked camera, else the rear one by default when set; a rear camera does not start the
+                // front one too, a front one keeps telegram's dual camera.
+                let cameraPosition: Camera.Position = initialCameraPosition ?? (TelepathFlags.roundVideoRearCamera ? .back : .front)
                 let controller = VideoMessageCameraScreen(
                     context: self.context,
                     updatedPresentationData: self.updatedPresentationData,
                     allowLiveUpload: allowLiveUpload,
                     viewOnceAvailable: viewOnceAvailable,
+                    // Telepath: see cameraPosition.
+                    initialCameraPosition: cameraPosition,
+                    enableDualCamera: cameraPosition == .front,
                     inputPanelFrame: (currentInputPanelFrame, self.chatDisplayNode.inputNode != nil),
                     chatNode: self.chatDisplayNode,
                     completion: { [weak self] message, silentPosting, scheduleTime, repeatPeriod in
@@ -240,6 +277,10 @@ extension ChatControllerImpl {
                         return
                     }
                     self.resumeMediaRecorder()
+                }
+                // Telepath: a round video started from the camera picker records hands-free.
+                if startLocked {
+                    self.lockMediaRecordingRequestId = self.beginMediaRecordingRequestId
                 }
                 self.videoRecorder.set(.single(controller))
             }

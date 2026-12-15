@@ -10,6 +10,8 @@ import OpusBinding
 import ChatPresentationInterfaceState
 import AudioWaveform
 import FFMpegBinding
+// Telepath: the voice effects (custom pitch, autotune).
+import TelepathAudioPitch
 
 private let kOutputBus: UInt32 = 0
 private let kInputBus: UInt32 = 1
@@ -171,6 +173,10 @@ final class ManagedAudioRecorderContext {
     private var currentPeakCount: Int = 0
     private var peakCompressionFactor: Int = 1
     
+    // Telepath: custom pitch and autotune, one processor for the whole recording: its delay line carries the shift
+    // across buffers.
+    private let telepathPitchProcessor = TelepathPitchProcessor()
+
     private var micLevelPeak: Int16 = 0
     private var micLevelPeakCount: Int = 0
     private var audioLevelPeakUpdate: Double = 0.0
@@ -598,6 +604,25 @@ final class ManagedAudioRecorderContext {
             return
         }
         
+        // Telepath: custom pitch and autotune change the captured pcm before anything reads it, so the encoded file
+        // and its waveform agree. with both off nothing is touched.
+        let telepathPitch = TelepathFlags.effectiveVoicePitch
+        let telepathAutoTuneStrength = TelepathFlags.effectiveVoiceAutoTuneStrength
+        if telepathPitch != 0 || telepathAutoTuneStrength > 0, let data = buffer.mData, buffer.mDataByteSize > 0 {
+            let channels = max(1, Int(buffer.mNumberChannels))
+            let frameCount = Int(buffer.mDataByteSize) / (MemoryLayout<Int16>.size * channels)
+            self.telepathPitchProcessor.process(
+                samples: data.assumingMemoryBound(to: Int16.self),
+                frameCount: frameCount,
+                channels: channels,
+                sampleRate: 48000,
+                pitch: telepathPitch,
+                autoTuneKey: TelepathFlags.voiceAutoTuneKey,
+                autoTuneScale: TelepathFlags.voiceAutoTuneScale,
+                autoTuneStrength: telepathAutoTuneStrength
+            )
+        }
+        
         if !self.sampleTaps.isEmpty, let data = buffer.mData {
             // The unit delivers the stream format set in setupAudioUnit: 16-bit mono at 48 kHz.
             let samples = UnsafeBufferPointer(start: data.assumingMemoryBound(to: Int16.self), count: Int(buffer.mDataByteSize) / 2)
@@ -782,8 +807,13 @@ final class ManagedAudioRecorderContext {
                 waveform = AudioWaveform(bitstream: bitstream, bitsPerSample: 5).makeBitstream()
             }
             
+            // Telepath: "spoof voice origin": the recording names the chosen client as its encoder.
+            var compressedData: Data = self.dataItem.data()
+            if let vendor = TelepathVoiceOrigin(rawValue: TelepathFlags.voiceOriginTargetId)?.vendor {
+                compressedData = TelepathVoiceOrigin.replacingVendor(in: compressedData, with: vendor)
+            }
             return RecordedAudioData(
-                compressedData: self.dataItem.data(),
+                compressedData: compressedData,
                 resumeData: self.resumeData,
                 duration: self.oggWriter.encodedDuration(),
                 waveform: waveform,

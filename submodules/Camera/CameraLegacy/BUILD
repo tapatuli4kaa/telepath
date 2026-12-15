@@ -22,6 +22,8 @@ swift_library(
         "//submodules/LottieBinding:LottieBinding",
         "//submodules/AppBundle",
         "//submodules/GZip",
+        # Telepath: the voice effects of round videos.
+        "//submodules/TelepathAudioPitch:TelepathAudioPitch",
     ],
     visibility = [
         "//visibility:public",

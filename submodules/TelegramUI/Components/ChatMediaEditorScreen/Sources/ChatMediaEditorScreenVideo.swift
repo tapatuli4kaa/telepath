@@ -10,6 +10,8 @@ import MediaEditor
 import MediaEditorScreen
 import MediaScrubberComponent
 import ChatMediaSend
+// Telepath: TGMediaVideoPresetForHighQualitySetting (send media in hd).
+import LegacyComponents
 
 let chatMediaEditorPreferredVideoPresetKey = "TG_preferredVideoPreset_v0"
 
@@ -22,6 +24,13 @@ public func chatMediaEditorVideoQualityPreset(storedLegacyPreset: Int?) -> Media
 
 func chatMediaEditorPreferredVideoQualityPreset() -> MediaQualityPreset {
     let storedValue = (UserDefaults.standard.object(forKey: chatMediaEditorPreferredVideoPresetKey) as? NSNumber)?.intValue
+    // Telepath: messages ▸ send media in hd lifts the default and remembered preset to at least high, as the legacy
+    // editor does (`TGMediaVideoPresetForHighQualitySetting`); a quality picked in the editor for one send is kept.
+    let storedPreset = storedValue.map { TGMediaVideoConversionPreset(rawValue: UInt32(clamping: $0)) } ?? TGMediaVideoConversionPresetCompressedDefault
+    let liftedPreset = TGMediaVideoPresetForHighQualitySetting(storedPreset)
+    if liftedPreset != storedPreset {
+        return chatMediaEditorVideoQualityPreset(storedLegacyPreset: Int(liftedPreset.rawValue))
+    }
     return chatMediaEditorVideoQualityPreset(storedLegacyPreset: storedValue)
 }
 

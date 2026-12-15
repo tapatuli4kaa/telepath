@@ -179,7 +179,8 @@ private final class ChatScheduleTimeContentComponent: Component {
             guard let component = self.component, let date = self.pickerView?.date else {
                 return ""
             }
-            let time = stringForMessageTimestamp(timestamp: Int32(date.timeIntervalSince1970), dateTimeFormat: dateTimeFormat)
+            // Telepath: a time someone picked, never with seconds ("seconds in times").
+            let time = stringForMessageTimestamp(timestamp: Int32(date.timeIntervalSince1970), dateTimeFormat: dateTimeFormat, withSeconds: false)
             let dateString = self.dateFormatter.string(from: date)
             let isToday = calendar.isDateInToday(date)
             let isTomorrow = calendar.isDateInTomorrow(date)

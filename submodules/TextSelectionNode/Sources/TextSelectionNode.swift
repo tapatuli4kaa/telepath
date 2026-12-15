@@ -302,6 +302,10 @@ public final class TextSelectionNode: ASDisplayNode {
     public var cancelSelectionOnOutsideTap: Bool = false
     
     public var menuSkipCoordnateConversion: Bool = false
+    // Telepath: the shot editor. when set, the menu offers one action, titled for the selected range of the original
+    // text ("hide in shot", or "show in shot" over text that is already hidden), and performs it with that range.
+    // a nil title (a selection of spaces only) shows no menu at all.
+    public var telepathShotToggleHiddenText: (title: (Range<Int>) -> String?, perform: (Range<Int>) -> Void)?
     
     public var didRecognizeTap: Bool {
         return self.recognizer?.didRecognizeTap ?? false
@@ -894,6 +898,20 @@ public final class TextSelectionNode: ASDisplayNode {
                 self?.performAction(string, .share)
                 self?.cancelSelection()
             }))
+        }
+        
+        // Telepath: the shot editor's one action replaces the rest.
+        if let shotToggle = self.telepathShotToggleHiddenText {
+            let shotRange = adjustedRange.lowerBound ..< adjustedRange.upperBound
+            guard let title = shotToggle.title(shotRange) else {
+                self.contextMenu?.dismiss()
+                return
+            }
+            let perform = shotToggle.perform
+            actions = [ContextMenuAction(content: .text(title: title, accessibilityLabel: title), action: { [weak self] in
+                perform(shotRange)
+                self?.cancelSelection()
+            })]
         }
         
         self.contextMenu?.dismiss()

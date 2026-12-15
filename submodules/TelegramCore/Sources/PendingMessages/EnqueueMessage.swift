@@ -915,6 +915,8 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
 }
 
 func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
+    // Telepath: "hide link previews".
+    let messages = messages.map { ($0.0, $0.1.withTelepathLinkPreviewPolicy()) }
     /**
      * If it is a support account, mark messages as read here as they are
      * not marked as read when chat is opened.

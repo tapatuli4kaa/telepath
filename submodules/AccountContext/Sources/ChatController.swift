@@ -443,15 +443,23 @@ public struct ChatInterfaceForwardOptionsState: Codable, Equatable {
     public var hideNames: Bool
     public var hideCaptions: Bool
     public var unhideNamesOnCaptionChange: Bool
+    /// Telepath: "edit text when forwarding": the forwarded message whose text the composer now holds. while it is set
+    /// and still among the forwarded messages, sending posts a new message with the composer's text (and the message's
+    /// media) in place of forwarding it, so no sender is shown. read it through `telepathEditsText(forwardMessageIds:)`,
+    /// which also checks the forwarded ids.
+    public var telepathEditedMessageId: EngineMessage.Id?
     
     public static func ==(lhs: ChatInterfaceForwardOptionsState, rhs: ChatInterfaceForwardOptionsState) -> Bool {
-        return lhs.hideNames == rhs.hideNames && lhs.hideCaptions == rhs.hideCaptions && lhs.unhideNamesOnCaptionChange == rhs.unhideNamesOnCaptionChange
+        // Telepath: the edited message is part of the state.
+        return lhs.hideNames == rhs.hideNames && lhs.hideCaptions == rhs.hideCaptions && lhs.unhideNamesOnCaptionChange == rhs.unhideNamesOnCaptionChange && lhs.telepathEditedMessageId == rhs.telepathEditedMessageId
     }
     
-    public init(hideNames: Bool, hideCaptions: Bool, unhideNamesOnCaptionChange: Bool) {
+    // Telepath: `telepathEditedMessageId`, nil by default.
+    public init(hideNames: Bool, hideCaptions: Bool, unhideNamesOnCaptionChange: Bool, telepathEditedMessageId: EngineMessage.Id? = nil) {
         self.hideNames = hideNames
         self.hideCaptions = hideCaptions
         self.unhideNamesOnCaptionChange = unhideNamesOnCaptionChange
+        self.telepathEditedMessageId = telepathEditedMessageId
     }
 
     public init(from decoder: Decoder) throws {
@@ -460,6 +468,8 @@ public struct ChatInterfaceForwardOptionsState: Codable, Equatable {
         self.hideNames = (try? container.decodeIfPresent(Bool.self, forKey: "hn")) ?? false
         self.hideCaptions = (try? container.decodeIfPresent(Bool.self, forKey: "hc")) ?? false
         self.unhideNamesOnCaptionChange = false
+        // Telepath: kept with the chat's draft, so a reopened chat still sends the edited text.
+        self.telepathEditedMessageId = try? container.decodeIfPresent(EngineMessage.Id.self, forKey: "tpEt")
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -467,6 +477,18 @@ public struct ChatInterfaceForwardOptionsState: Codable, Equatable {
 
         try container.encode(self.hideNames, forKey: "hn")
         try container.encode(self.hideCaptions, forKey: "hc")
+        // Telepath: see `init(from:)`.
+        try container.encodeIfPresent(self.telepathEditedMessageId, forKey: "tpEt")
+    }
+
+    /// Telepath: the message whose edited text is sent instead of its forward, or nil while this is an ordinary forward.
+    /// It counts only while that message is still being forwarded: a forward that dropped it (a selection change in the
+    /// options preview) forwards normally.
+    public func telepathEditsText(forwardMessageIds: [EngineMessage.Id]?) -> EngineMessage.Id? {
+        guard let editedMessageId = self.telepathEditedMessageId, let forwardMessageIds, forwardMessageIds.contains(editedMessageId) else {
+            return nil
+        }
+        return editedMessageId
     }
 }
 

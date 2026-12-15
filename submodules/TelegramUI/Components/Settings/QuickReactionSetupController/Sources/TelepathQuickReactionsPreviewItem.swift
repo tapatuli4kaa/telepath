@@ -558,10 +558,16 @@ public func telepathMoveQuickReaction(reactions: [MessageReaction.Reaction], fro
 }
 
 /// the preview message's time: 7:40 am on the device's clock, which the message draws as the chat draws any time
-/// (12 or 24 hours, as the app's time format is). a day early in 1970, past any time zone's offset.
+/// (12 or 24 hours, as the app's time format is). a preview bubble formats its time as a full date unless the timestamp
+/// is at most 100000 (`stringForMessageTimestampStatus`), so the time is taken within the first day of 1970: the local
+/// 7:40 folded into 0..<86400, with the zone's offset read at that very moment.
 private func telepathQuickReactionsPreviewTimestamp() -> Int32 {
-    let day: Int32 = 2 * 24 * 60 * 60
     let localTime: Int32 = 7 * 60 * 60 + 40 * 60
-    let offset = Int32(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: Double(day))))
-    return day + localTime - offset
+    let day: Int32 = 24 * 60 * 60
+    var timestamp = localTime
+    for _ in 0 ..< 2 {
+        let offset = Int32(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: Double(timestamp))))
+        timestamp = ((localTime - offset) % day + day) % day
+    }
+    return timestamp
 }

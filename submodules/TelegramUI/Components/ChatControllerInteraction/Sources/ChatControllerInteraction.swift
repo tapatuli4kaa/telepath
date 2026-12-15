@@ -50,6 +50,8 @@ public struct ChatInterfacePollActionState: Equatable {
 public enum ChatControllerInteractionSwipeAction {
     case none
     case reply
+    // Telepath: in the shot sheet the swipe takes the message out of the shot.
+    case removeFromShot
 }
 
 public enum ChatControllerInteractionReaction {
@@ -350,6 +352,16 @@ public final class ChatControllerInteraction: ChatControllerInteractionProtocol 
     public let openSetPeerAvatar: () -> Void
     public let displayPollRestrictedToast: (EngineMessage.Id) -> Void
     
+    // Telepath: the shot sheet's bubbles. their text selection menu offers one action, hiding the selected text in
+    // the shot (or showing it again); the title is nil when there is nothing to hide.
+    public var telepathShotHideTextTitle: ((EngineMessage.Id, Range<Int>) -> String?)?
+    public var telepathShotToggleHiddenText: ((EngineMessage.Id, Range<Int>) -> Void)?
+    public var isTelepathShotEditor: Bool {
+        return self.telepathShotHideTextTitle != nil
+    }
+    // Telepath: "double-tap to edit messages" starts editing an own message (set by the chat).
+    public var telepathStartMessageEdit: ((EngineRawMessage) -> Void)?
+
     public var canPlayMedia: Bool = false
     public var hiddenMedia: [EngineMessage.Id: [EngineRawMedia]] = [:]
     public var expandedTranslationMessageStableIds: Set<UInt32> = Set()

@@ -9,6 +9,7 @@ import AccountContext
 import ContextUI
 import AvatarNode
 import ChatListUI
+import TelepathChatExport
 
 /// The chat's own menus that lived on PeerInfoScreenImpl: the back button's navigation-stack menu and Saved Messages'
 /// view-as menu.
@@ -177,6 +178,28 @@ public enum PeerInfoChatMenus {
                 
                 context.engine.peers.updateSavedMessagesViewAsTopics(value: false)
             })))
+            
+            // Telepath: chat export, for saved messages.
+            if TelepathFlags.chatExport {
+                items.append(.separator)
+                items.append(.action(ContextMenuActionItem(text: TelepathStrings(strings).exportSavedHistory, icon: { theme in
+                    return telepathChatExportMenuIcon(theme)
+                }, action: { [weak sourceController] _, f in
+                    f(.dismissWithoutContent)
+                    guard let sourceController else {
+                        return
+                    }
+                    telepathPresentChatExport(
+                        context: context,
+                        peerId: context.account.peerId,
+                        peer: peer,
+                        peerTitle: strings.DialogList_SavedMessages,
+                        threadId: nil,
+                        controller: sourceController,
+                        navigationController: sourceController.navigationController as? NavigationController
+                    )
+                })))
+            }
             
             let presentationData = context.sharedContext.currentPresentationData.with { $0 }
             let contextController = makeContextController(presentationData: presentationData, source: .reference(HeaderContextReferenceContentSource(controller: sourceController, sourceView: sourceView)), items: .single(ContextController.Items(content: .list(items))), gesture: gesture)

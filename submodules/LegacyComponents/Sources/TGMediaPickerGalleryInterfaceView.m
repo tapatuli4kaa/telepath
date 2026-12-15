@@ -1238,6 +1238,8 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
                     preset = (TGMediaVideoConversionPreset)[presetValue integerValue];
                 else
                     preset = TGMediaVideoConversionPresetCompressedMedium;
+                // Telepath: send media in hd lifts the default preset the quality button shows.
+                preset = TGMediaVideoPresetForHighQualitySetting(preset);
             }
             
             TGMediaVideoConversionPreset bestPreset = [TGMediaVideoConverter bestAvailablePresetForDimensions:dimensions];

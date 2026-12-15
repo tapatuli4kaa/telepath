@@ -13,7 +13,8 @@ public enum TelepathSettings {
     }
 
     private static let showPeerIdsKey = Key(name: "telepath.showPeerIds", defaultValue: true)
-    private static let showMessageSecondsKey = Key(name: "telepath.showMessageSeconds", defaultValue: false)
+    // Telepath: "telepath.showMessageSeconds" is TelepathFlags.secondsInTimes's now (TelegramCore, where the
+    // formatters can read it).
     private static let showJoinDatesKey = Key(name: "telepath.showJoinDates", defaultValue: true)
     private static let showForwardDatesKey = Key(name: "telepath.showForwardDates", defaultValue: true)
 
@@ -46,6 +47,7 @@ public enum TelepathSettings {
         lock.lock()
         cache.removeAll()
         lock.unlock()
+        TelepathFlags.reloadSecondsInTimesFromDefaults()
     }
 
     /// IDs of users, bots, groups and channels in their profiles.
@@ -58,13 +60,13 @@ public enum TelepathSettings {
         }
     }
 
-    /// Seconds in the time of every message.
+    /// Seconds in the times the app shows: the master of `TelepathFlags.secondsInTimes`, whose places choose where.
     public static var showMessageSeconds: Bool {
         get {
-            return value(showMessageSecondsKey)
+            return TelepathFlags.secondsInTimes
         }
         set {
-            setValue(newValue, showMessageSecondsKey)
+            TelepathFlags.secondsInTimes = newValue
         }
     }
 

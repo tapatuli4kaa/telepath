@@ -124,6 +124,8 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
         
         var avatarHeader: ChatMessageAvatarHeader?
         let incoming = content.effectivelyIncoming(self.context.account.peerId)
+        // Telepath: see `PresentationTheme.telepathForceMessageAuthorInfo`.
+        let telepathForceAuthorInfo = presentationData.theme.theme.telepathForceMessageAuthorInfo
         let isEphemeralMessage = Namespaces.Message.allEphemeral.contains(content.firstMessage.id.namespace) || Namespaces.Message.allWelcomeMessages.contains(content.firstMessage.id.namespace)
         let isEphemeralBroadcastMessage: Bool
         if isEphemeralMessage, let channel = content.firstMessage.peers[content.firstMessage.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
@@ -167,7 +169,7 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
                         break
                     }
                 }
-                displayAuthorInfo = incoming && peerId.isGroupOrChannel && effectiveAuthor != nil
+                displayAuthorInfo = incoming && (peerId.isGroupOrChannel || telepathForceAuthorInfo) && effectiveAuthor != nil
                 
                 if let _ = content.firstMessage.guestChatAttribute {
                     displayAuthorInfo = true
@@ -269,7 +271,7 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
                         hasAvatar = true
                     }
                 } else if let channel = message.peers[message.id.peerId] as? TelegramChannel, case let .broadcast(info) = channel.info {
-                    if info.flags.contains(.messagesShouldHaveProfiles) {
+                    if info.flags.contains(.messagesShouldHaveProfiles) || telepathForceAuthorInfo {
                         hasAvatar = true
                         effectiveAuthor = message.author
                     }

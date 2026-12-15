@@ -22,6 +22,15 @@ public func compactNumericCountString(_ count: Int, decimalSeparator: String = "
     }
 }
 
+// Telepath: a message's view, forward or reply count as its corner shows it: compact ("6.7K") by default, or the exact
+// number with grouping ("6,712") under "exact view counts".
+public func messageCounterString(_ count: Int, dateTimeFormat: PresentationDateTimeFormat) -> String {
+    if TelepathFlags.exactViewCounts {
+        return presentationStringsFormattedNumber(Int64(count), dateTimeFormat.groupingSeparator)
+    }
+    return compactNumericCountString(count, decimalSeparator: dateTimeFormat.decimalSeparator)
+}
+
 public func presentationStringsFormattedNumber(_ count: Int32, _ groupingSeparator: String = "") -> String {
     let string = "\(count)"
     if groupingSeparator.isEmpty || abs(count) < 1000 {

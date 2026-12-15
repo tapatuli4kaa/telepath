@@ -1003,7 +1003,7 @@ private final class SparseItemGridBindingImpl: SparseItemGridBinding, ListShimme
                 }
 
                 let message = item.message._asMessage()
-                var hasSpoiler = message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) && !self.revealedSpoilerMessageIds.contains(message.id)
+                var hasSpoiler = !TelepathFlags.disableMediaSpoilers && message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) && !self.revealedSpoilerMessageIds.contains(message.id) // Telepath: "disable spoilers for media"
                 if message.isSensitiveContent(platform: "ios", contentSettings: self.context.currentContentSettings.with { $0 }) {
                     hasSpoiler = true
                 }

@@ -159,6 +159,13 @@ swift_library(
         "//submodules/TelegramUI/Components/TabBarComponent",
         "//submodules/TelegramUI/Components/HorizontalTabsComponent",
         "//submodules/TelegramUI/Components/HeaderPanelContainerComponent",
+        # Telepath: Round Videos & Voice Messages (the recording microphone, "hear yourself").
+        "//submodules/TelegramAudio:TelegramAudio",
+        "//submodules/TelepathAudioPitch:TelepathAudioPitch",
+        # Telepath: chat export and the exported chats screen.
+        "//submodules/TelepathChatExport:TelepathChatExport",
+        # Telepath: messages ▸ spoof media origin.
+        "//submodules/TelepathMediaOrigin:TelepathMediaOrigin",
     ],
     visibility = [
         "//visibility:public",

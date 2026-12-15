@@ -50,17 +50,14 @@ public func telepathJoinDateListString(strings: PresentationStrings, dateTimeFor
     return dayString + " " + timeString
 }
 
-/// Telepath: when a member of a group or channel list joined it. The creator has no membership date from the server, so
-/// the chat's creation date stands in for them (`TelegramChannel.creationDate`, as `TelepathJoinDateStore` does for the
-/// creator's profile). Nil without a date.
+/// telepath: when a member of a group or channel list joined it. never for the owner: the server sends no membership date
+/// for them, and the chat's `creationDate` that once stood in is, for a member who looks, that member's own join date.
+/// nil without a date. `enclosingPeer` is the chat the list is of.
 public func telepathMemberListJoinTimestamp(participant: ChannelParticipant, enclosingPeer: EnginePeer?) -> Int32? {
     switch participant {
     case let .member(_, invitedAt, _, _, _, _):
         return invitedAt > 0 ? invitedAt : nil
     case .creator:
-        if case let .channel(channel) = enclosingPeer, channel.creationDate > 0 {
-            return channel.creationDate
-        }
         return nil
     }
 }
@@ -74,4 +71,28 @@ public func telepathMemberListJoinedText(strings: PresentationStrings, dateTimeF
         return telepathStrings.memberListSubscribed(dateString)
     }
     return telepathStrings.memberListJoined(dateString)
+}
+
+/// telepath: the forward date's row in a message's menu, when the original was written: "written today at 1:17 am",
+/// "written 03.12.2026 at 1:17 am". the date and the clock as the join dates write them (the full year, the device's
+/// 12- or 24-hour clock with am or pm in uppercase); only the words follow the lowercase interface.
+public func telepathForwardedWrittenText(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, timestamp: Int32) -> String {
+    var t = time_t(timestamp)
+    var timeinfo = tm()
+    localtime_r(&t, &timeinfo)
+    var now = time_t(Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970))
+    var timeinfoNow = tm()
+    localtime_r(&now, &timeinfoNow)
+
+    let telepathStrings = TelepathStrings(strings)
+    let timeString = stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, dateTimeFormat: dateTimeFormat)
+    if timeinfo.tm_year == timeinfoNow.tm_year && timeinfo.tm_yday == timeinfoNow.tm_yday {
+        return telepathStrings.forwardedWrittenTodayPrefix() + " " + timeString
+    }
+    let isYesterday = (timeinfo.tm_year == timeinfoNow.tm_year && timeinfo.tm_yday == timeinfoNow.tm_yday - 1) || (timeinfo.tm_year == timeinfoNow.tm_year - 1 && timeinfo.tm_mon == 11 && timeinfo.tm_mday == 31 && timeinfoNow.tm_yday == 0)
+    if isYesterday {
+        return telepathStrings.forwardedWrittenYesterdayPrefix() + " " + timeString
+    }
+    let dateString = stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: telepathFullYearDateTimeFormat(dateTimeFormat))
+    return telepathStrings.forwardedWrittenDatePrefix() + " " + dateString + " " + telepathStrings.forwardedWrittenAt() + " " + timeString
 }

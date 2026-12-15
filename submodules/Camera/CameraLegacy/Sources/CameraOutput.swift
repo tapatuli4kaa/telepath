@@ -352,11 +352,16 @@ final class CameraOutput: NSObject {
             dimensions = videoMessageDimensions.cgSize
             orientation = .landscapeRight
             
-            let compressionProperties: [String: Any] = [
-                AVVideoAverageBitRateKey: 1000 * 1000,
+            // Telepath: hd and 60 fps round videos get a bitrate sized to them (`TelepathFlags.roundVideoBitrate`);
+            // telegram's 1 mbps otherwise.
+            var compressionProperties: [String: Any] = [
+                AVVideoAverageBitRateKey: TelepathFlags.roundVideoBitrate,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                 AVVideoH264EntropyModeKey: AVVideoH264EntropyModeCABAC
             ]
+            if TelepathFlags.roundVideoForce60FPS {
+                compressionProperties[AVVideoExpectedSourceFrameRateKey] = Int(TelepathFlags.roundVideoFrameRate)
+            }
             videoSettings = [
                 AVVideoCodecKey: AVVideoCodecType.h264,
                 AVVideoCompressionPropertiesKey: compressionProperties,
@@ -387,8 +392,13 @@ final class CameraOutput: NSObject {
         let outputFilePath = NSTemporaryDirectory() + outputFileName + ".mp4"
         let outputFileURL = URL(fileURLWithPath: outputFilePath)
         
+        // Telepath: round videos get the voice effects.
+        var telepathIsRoundVideo = false
+        if case .roundVideo = mode {
+            telepathIsRoundVideo = true
+        }
         let videoRecorder = VideoRecorder(
-            configuration: VideoRecorder.Configuration(videoSettings: videoSettings, audioSettings: audioSettings),
+            configuration: VideoRecorder.Configuration(videoSettings: videoSettings, audioSettings: audioSettings, appliesVoiceEffects: telepathIsRoundVideo),
             ciContext: self.ciContext,
             orientation: orientation,
             fileUrl: outputFileURL,

@@ -61,7 +61,7 @@ func textInputAccessoryPanel(
     var candidates: [ChatTextInputAccessoryPanelCandidate] = []
     
     if let editMessage = chatPresentationInterfaceState.interfaceState.editMessage, chatPresentationInterfaceState.interfaceState.postSuggestionState == nil {
-        if let editingUrlPreview = chatPresentationInterfaceState.editingUrlPreview, !editMessage.disableUrlPreviews.contains(editingUrlPreview.url) {
+        if !TelepathFlags.hidePreviewLinks, let editingUrlPreview = chatPresentationInterfaceState.editingUrlPreview, !editMessage.disableUrlPreviews.contains(editingUrlPreview.url) { // Telepath: "hide link previews".
             var previousTapTimestamp: Double?
             candidates.append(ChatTextInputAccessoryPanelCandidate(key: TextInputAccessoryPanelKey.editLinkPreview(url: editingUrlPreview.url), panel: AnyComponentWithIdentity(id: "linkPreview", component: AnyComponent(ChatInputMessageAccessoryPanel(
                 context: context,
@@ -101,7 +101,7 @@ func textInputAccessoryPanel(
         return candidates
     }
     
-    if let urlPreview = chatPresentationInterfaceState.urlPreview, !chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
+    if !TelepathFlags.hidePreviewLinks, let urlPreview = chatPresentationInterfaceState.urlPreview, !chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) { // Telepath: "hide link previews".
         var previousTapTimestamp: Double?
         candidates.append(ChatTextInputAccessoryPanelCandidate(key: TextInputAccessoryPanelKey.linkPreview(url: urlPreview.url), panel: AnyComponentWithIdentity(id: "linkPreview", component: AnyComponent(ChatInputMessageAccessoryPanel(
             context: context,
@@ -311,7 +311,7 @@ func accessoryPanelForChatPresentationIntefaceState(_ chatPresentationInterfaceS
     if let editMessage = chatPresentationInterfaceState.interfaceState.editMessage, chatPresentationInterfaceState.interfaceState.postSuggestionState == nil {
         let _ = editMessage
         return nil
-    } else if let urlPreview = chatPresentationInterfaceState.urlPreview, !chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
+    } else if !TelepathFlags.hidePreviewLinks, let urlPreview = chatPresentationInterfaceState.urlPreview, !chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) { // Telepath: "hide link previews".
         if let previewPanelNode = currentPanel as? WebpagePreviewAccessoryPanelNode {
             previewPanelNode.interfaceInteraction = interfaceInteraction
             previewPanelNode.replaceWebpage(url: urlPreview.url, webpage: urlPreview.webPage)

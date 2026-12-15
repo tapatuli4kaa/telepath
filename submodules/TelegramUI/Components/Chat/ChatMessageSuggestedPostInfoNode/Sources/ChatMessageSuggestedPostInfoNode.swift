@@ -71,7 +71,8 @@ public final class ChatMessageSuggestedPostInfoNode: ASDisplayNode {
             
             var timestampString: String
             if let timestamp {
-                timestampString = humanReadableStringForTimestamp(strings: item.presentationData.strings, dateTimeFormat: item.presentationData.dateTimeFormat, timestamp: timestamp, alwaysShowTime: true).string
+                // Telepath: a time someone picked, never with seconds ("seconds in times").
+                timestampString = humanReadableStringForTimestamp(strings: item.presentationData.strings, dateTimeFormat: item.presentationData.dateTimeFormat, timestamp: timestamp, alwaysShowTime: true, withSeconds: false).string
                 if timestampString.count > 1 {
                     timestampString = String(timestampString[timestampString.startIndex]).capitalized + timestampString[timestampString.index(after: timestampString.startIndex)...]
                 }

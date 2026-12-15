@@ -207,15 +207,9 @@ private final class PeerInfoScreenMemberItemNode: PeerInfoScreenItemNode {
             synchronousLoads = true
         } else {
             itemHeight = .peerList
-            // Telepath: when the member joined, instead of the presence line.
-            // Telepath: the creator too, on the chat's creation date (`telepathMemberListJoinTimestamp`).
-            if TelepathSettings.showJoinDates, case let .channelMember(participant, _) = item.member, let joinedAt = telepathMemberListJoinTimestamp(participant: participant.participant, enclosingPeer: item.enclosingPeer) {
-                // Telepath: "today 14:22", no word before the time; a channel's list says "subscribed", a group's says
-                // "joined".
-                itemText = .text(telepathMemberListJoinedText(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: joinedAt, enclosingPeer: item.enclosingPeer), .secondary)
-            } else {
-                itemText = .presence
-            }
+            // telepath: the presence line, as upstream. a group's own member list shows no join dates: they show in the
+            // member list of the group's management screen and in a member's profile opened from the group.
+            itemText = .presence
         }
         
         let peerItem = ItemListPeerItem(presentationData: ItemListPresentationData(presentationData), systemStyle: .glass, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, context: item.context, peer: item.member.peer, height: itemHeight, presence: item.member.presence.flatMap(EnginePeer.Presence.init), text: itemText, label: itemLabel, editing: ItemListPeerItemEditing(editable: !options.isEmpty, editing: false, revealed: nil), revealOptions: ItemListPeerItemRevealOptions(options: options), switchValue: nil, enabled: true, selectable: false, animateFirstAvatarTransition: !item.isAccount, sectionId: 0, action: nil, setPeerIdWithRevealedOptions: { lhs, rhs in

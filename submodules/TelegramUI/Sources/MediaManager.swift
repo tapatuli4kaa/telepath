@@ -227,6 +227,8 @@ public final class MediaManagerImpl: NSObject, MediaManager {
 
     private var musicListenTracker: MusicListenTracker?
     private let musicListenTrackingDisposable = MetaDisposable()
+    // Telepath: hands the recording microphone picked in telepath's settings to the audio session.
+    private let telepathRecordingInputDisposable = MetaDisposable()
 
     public let universalVideoManager: UniversalVideoManager = UniversalVideoManagerImpl()
     
@@ -240,6 +242,29 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         self.audioSession = sharedAudioSession
         
         super.init()
+
+        // Telepath: the recording microphone (Settings ▸ telepath ▸ Messages ▸ Round Videos & Voice Messages).
+        self.telepathRecordingInputDisposable.set((accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.mediaInputSettings])
+        |> map { sharedData -> AudioRecordingInputMode in
+            let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaInputSettings]?.get(MediaInputSettings.self) ?? MediaInputSettings.defaultSettings
+            switch settings.recordingInput {
+            case .automatic:
+                return .automatic
+            case .builtIn:
+                return .builtIn
+            case .external:
+                return .external
+            case .device:
+                if let deviceId = settings.recordingInputDeviceId {
+                    return .device(uid: deviceId, name: settings.recordingInputDeviceName)
+                } else {
+                    return .automatic
+                }
+            }
+        }
+        |> distinctUntilChanged).startStrict(next: { mode in
+            setAudioSessionRecordingInputMode(mode)
+        }))
        
         let combinedPlayersSignal: Signal<(Account, SharedMediaPlayerItemPlaybackStateOrLoading, MediaManagerPlayerType)?, NoError> = combineLatest(queue: Queue.mainQueue(), self.voiceMediaPlayerState, self.musicMediaPlayerState)
         |> map { voice, music -> (Account, SharedMediaPlayerItemPlaybackStateOrLoading, MediaManagerPlayerType)? in
@@ -454,15 +479,31 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                     case .music:
                         minimumStoreDuration = 10.0 * 60.0
                     case .voice:
-                        minimumStoreDuration = 5.0 * 60.0
+                        // Telepath: "remember playback position" keeps the place of every voice message and round video.
+                        minimumStoreDuration = TelepathFlags.rememberVoicePlayback ? 0.0 : 5.0 * 60.0
                     case .file:
                         minimumStoreDuration = nil
                 }
             
-                if let minimumStoreDuration = minimumStoreDuration, case let .state(state) = stateOrLoading, state.status.duration >= minimumStoreDuration, case .playing = state.status.status {
+                // Telepath: with "remember playback position" a voice message's place is kept when it is paused too, and
+                // its last second is the end.
+                let telepathRemembers = type == .voice && TelepathFlags.rememberVoicePlayback
+                var telepathStores = false
+                if case let .state(state) = stateOrLoading {
+                    switch state.status.status {
+                    case .playing:
+                        telepathStores = true
+                    case .paused:
+                        telepathStores = telepathRemembers
+                    default:
+                        break
+                    }
+                }
+                let telepathMargin: Double = telepathRemembers ? 1.0 : 5.0
+                if let minimumStoreDuration = minimumStoreDuration, case let .state(state) = stateOrLoading, state.status.duration >= minimumStoreDuration, telepathStores {
                     if let item = state.item as? MessageMediaPlaylistItem {
                         var storedState: MediaPlaybackStoredState?
-                        if state.status.timestamp > 5.0 && state.status.timestamp < state.status.duration - 5.0 {
+                        if state.status.timestamp > telepathMargin && state.status.timestamp < state.status.duration - telepathMargin {
                             storedState = MediaPlaybackStoredState(timestamp: state.status.timestamp, playbackRate: state.status.baseRate > 1.0 ? .x2 : .x1)
                         }
                         let _ = updateMediaPlaybackStoredStateInteractively(engine: TelegramEngine(account: account), messageId: item.message.id, state: storedState).startStandalone()
@@ -495,6 +536,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         self.musicListenTrackingDisposable.dispose()
         self.globalAudioSessionForegroundDisposable.dispose()
         self.voiceMediaPlayerStateDisposable.dispose()
+        self.telepathRecordingInputDisposable.dispose()
     }
     
     public func audioRecorder(
@@ -531,6 +573,30 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                 
                 if let location = playlist.location as? PeerMessagesPlaylistLocation, let messageId = location.messageId {
                     return mediaPlaybackStoredState(engine: context.engine, messageId: messageId)
+                    |> mapToSignal { storedState -> Signal<MediaPlaybackStoredState?, NoError> in
+                        // Telepath: with "remember playback position" off, a voice message resumes only when telegram
+                        // itself would have kept its place (5 minutes or longer), not from a place kept while it was on.
+                        guard let storedState, type == .voice, !TelepathFlags.rememberVoicePlayback else {
+                            return .single(storedState)
+                        }
+                        return context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: messageId))
+                        |> map { message -> MediaPlaybackStoredState? in
+                            guard let message else {
+                                return storedState
+                            }
+                            var duration: Double?
+                            for media in message.media {
+                                if let file = media as? TelegramMediaFile, let fileDuration = file.duration {
+                                    duration = fileDuration
+                                    break
+                                }
+                            }
+                            if let duration, duration < 5.0 * 60.0 {
+                                return nil
+                            }
+                            return storedState
+                        }
+                    }
                     |> map { storedState in
                         return (context, playlist, settings, storedState)
                     }

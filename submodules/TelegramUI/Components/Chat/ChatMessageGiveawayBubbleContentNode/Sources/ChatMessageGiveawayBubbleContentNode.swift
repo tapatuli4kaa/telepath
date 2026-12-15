@@ -467,7 +467,8 @@ public class ChatMessageGiveawayBubbleContentNode: ChatMessageBubbleContentNode,
             let dateTitleString = NSAttributedString(string: dateTitleText, font: titleFont, textColor: textColor)
             var dateTextString: NSAttributedString?
             if let giveaway {
-                dateTextString = NSAttributedString(string: stringForFullDate(timestamp: giveaway.untilDate, strings: item.presentationData.strings, dateTimeFormat: item.presentationData.dateTimeFormat), font: textFont, textColor: textColor)
+                // Telepath: the end date is picked by the giveaway's creator, as on the creation screen, so no seconds.
+                dateTextString = NSAttributedString(string: stringForFullDate(timestamp: giveaway.untilDate, strings: item.presentationData.strings, dateTimeFormat: item.presentationData.dateTimeFormat, withSeconds: false), font: textFont, textColor: textColor)
             } else if let giveawayResults {
                 if case let .stars(stars) = giveawayResults.prize {
                     let starsString = item.presentationData.strings.Chat_Giveaway_Message_WinnersInfo_Stars(Int32(clamping: stars))
@@ -565,7 +566,7 @@ public class ChatMessageGiveawayBubbleContentNode: ChatMessageBubbleContentNode,
                         context: item.context,
                         presentationData: item.presentationData,
                         edited: edited,
-                        impressionCount: !item.presentationData.isPreview ? viewCount : nil,
+                        impressionCount: (!item.presentationData.isPreview || item.presentationData.theme.theme.telepathShotShowsViews) ? viewCount : nil, // Telepath: a shot can show views.
                         dateText: dateText,
                         type: statusType,
                         layoutInput: .trailingContent(contentWidth: 1000.0, reactionSettings: shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) ? ChatMessageDateAndStatusNode.TrailingReactionSettings(displayInline: true, preferAdditionalInset: false) : nil),

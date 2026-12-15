@@ -883,6 +883,10 @@ public func legacyAssetPickerEnqueueMessages(
                             } else if preset == TGMediaVideoConversionPresetCompressedDefault && defaultPreset != TGMediaVideoConversionPresetCompressedDefault {
                                 preset = defaultPreset
                             }
+                            // Telepath: send media in hd lifts a preset that was not picked for this send.
+                            if adjustments?.preset == nil || adjustments?.preset == TGMediaVideoConversionPresetCompressedDefault {
+                                preset = TGMediaVideoPresetForHighQualitySetting(preset)
+                            }
                             if asAnimation {
                                 preset = TGMediaVideoConversionPresetAnimation
                             }

@@ -85,7 +85,7 @@ public final class TelepathJoinDateStore {
                 TelegramEngine.EngineData.Item.Peer.CachedData(id: peerId)
             )
             |> map { peer, cachedData -> Int32? in
-                guard let peer, case let .legacyGroup(group) = peer else {
+                guard let peer, case .legacyGroup = peer else {
                     return nil
                 }
                 guard let groupData = cachedData as? CachedGroupData, let participants = groupData.participants else {
@@ -98,8 +98,9 @@ public final class TelepathJoinDateStore {
                     case let .admin(_, _, invitedAt, _):
                         return invitedAt
                     case .creator:
-                        // A creator predates their own membership record, so the group's creation date stands in.
-                        return group.creationDate
+                        // telepath: never a date for the owner. the group's creation date that once stood in is, for a
+                        // member who looks, that member's own join date.
+                        return nil
                     }
                 }
                 return nil
@@ -115,23 +116,17 @@ public final class TelepathJoinDateStore {
             case let .member(_, invitedAt, _, _, _, _):
                 return .single(invitedAt)
             case .creator:
-                // The creator was there from the start, and the server sends no date for them.
-                return context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
-                |> map { peer -> Int32? in
-                    guard let peer, case let .channel(channel) = peer else {
-                        return nil
-                    }
-                    return channel.creationDate
-                }
+                // telepath: never a date for the owner. the server sends none, and the channel's `creationDate` that once
+                // stood in is, for a member who looks, that member's own join date.
+                return .single(nil)
             }
         }
     }
 }
 
 // Telepath: the date this account joined the channel or group a profile shows, or nil when there is none to show
-// (not a member, a user's profile, or a channel's date not fetched yet). A channel's comes from the store; a legacy
-// group carries its participant list in the cached data, join dates included; a legacy group's creator has no
-// membership record, so the group's creation date stands in.
+// (not a member, the owner, a user's profile, or a channel's date not fetched yet). a channel's comes from the store; a
+// legacy group carries its participant list in the cached data, join dates included. the owner has none.
 public func telepathOwnJoinedTimestamp(data: PeerInfoScreenData, accountPeerId: EnginePeer.Id) -> Int32? {
     switch data.peer {
     case let .channel(channel):
@@ -150,7 +145,8 @@ public func telepathOwnJoinedTimestamp(data: PeerInfoScreenData, accountPeerId: 
             case let .admin(_, _, invitedAt, _):
                 return invitedAt
             case .creator:
-                return group.creationDate
+                // telepath: never a date for the owner.
+                return nil
             }
         }
         return nil

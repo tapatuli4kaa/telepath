@@ -5,8 +5,8 @@ import TelegramUIPreferences
 import TelegramStringFormatting
 
 // Telepath: when a member joined the group or channel, for the line under the username in the admin and member rights
-// screens ("joined 27.10.2026 3:25 PM", as the member lists write it; a channel's says "subscribed"). The creator on the
-// chat's creation date. Nil when join dates are off or unknown.
+// screens ("joined 27.10.2026 3:25 pm", as the member lists write it; a channel's says "subscribed"). never the owner's.
+// nil when join dates are off or unknown.
 func telepathParticipantJoinedText(participant: ChannelParticipant?, channelPeer: EnginePeer?, presentationData: PresentationData) -> String? {
     guard TelepathSettings.showJoinDates, let participant, let joinedAt = telepathMemberListJoinTimestamp(participant: participant, enclosingPeer: channelPeer) else {
         return nil

@@ -23,7 +23,8 @@ import UndoUI
 /// default since 2026-10-22, when the debug flag went). Off, a widget message shows as unsupported media with its
 /// caption.
 public func chatMessageWidgetRenderingEnabled() -> Bool {
-    return MessageWidgetAvailability.renderingEnabled
+    // Telepath: "disable widgets" shows widget messages as their plain fallback.
+    return MessageWidgetAvailability.renderingEnabled && !TelepathFlags.disableWidgets
 }
 
 /// One subscription for the whole process, started by the first pass that lays a widget out (on main): every widget
@@ -103,6 +104,8 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
     /// widget's source and cache key to read the anchor by.
     private var laidOutResize: (height: MessageWidgetLaidOutHeight, source: String, heightKey: AnyHashable)?
     private var availabilityObserver: NSObjectProtocol?
+    // Telepath: "disable widgets" flipped while the chat is open.
+    private var telepathFlagsDisposable: Disposable?
     private let hapticFeedback = HapticFeedback()
     /// widget-sandbox v0.2 (W2): the widget's requests on their way to the bot; all are cancelled when the node shows
     /// another message (its widget is destroyed then) and with the node.
@@ -175,6 +178,16 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
             // widget-sandbox v0.5.0: the wallet set up or removed changes the context, which re-boots the widget with it; the
             // isolation switch moving the widget between the app and the runtime extension re-boots it there (M7).
             if chatMessageWidgetRenderingEnabled() != laidOutEnabled || (self.laidOutWallet.map { $0 != MessageWidgetWalletAvailability.isReady(accountId: item.context.account.peerId.id._internalGetInt64Value()) } ?? false) || (self.laidOutPlacement.map { $0 != MessageWidgetIsolation.placement } ?? false) || (self.laidOutEngine.map { $0 != MessageWidgetEngine.engine(for: MessageWidgetIsolation.placement) } ?? false) {
+                item.controllerInteraction.requestMessageUpdate(item.message.id, false, nil)
+            }
+        })
+        // Telepath: "disable widgets" flipped: stop or start the widget.
+        self.telepathFlagsDisposable = (TelepathFlags.updated
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            guard let self, let item = self.item, let laidOutEnabled = self.laidOutEnabled else {
+                return
+            }
+            if chatMessageWidgetRenderingEnabled() != laidOutEnabled {
                 item.controllerInteraction.requestMessageUpdate(item.message.id, false, nil)
             }
         })
@@ -295,6 +308,7 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
         if let availabilityObserver = self.availabilityObserver {
             NotificationCenter.default.removeObserver(availabilityObserver)
         }
+        self.telepathFlagsDisposable?.dispose()
         self.requests.cancelAll()
         self.publicDataPolling.dispose()
         // A widget's runtime is main-thread only. A node is normally released on main, but one built by an off-main
@@ -431,7 +445,7 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
                         context: item.context,
                         presentationData: item.presentationData,
                         edited: edited,
-                        impressionCount: !item.presentationData.isPreview ? viewCount : nil,
+                        impressionCount: (!item.presentationData.isPreview || item.presentationData.theme.theme.telepathShotShowsViews) ? viewCount : nil, // Telepath: a shot can show views.
                         dateText: dateText,
                         type: statusType,
                         layoutInput: .standalone(reactionSettings: shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) ? ChatMessageDateAndStatusNode.StandaloneReactionSettings() : nil),

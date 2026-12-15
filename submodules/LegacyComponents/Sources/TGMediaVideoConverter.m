@@ -100,6 +100,24 @@
 @end
 
 
+// Telepath: messages ▸ send media in hd (TelepathFlags.sendMediaInHighQuality, read here from its user defaults key;
+// unset means off). lifts a preset the user did not pick, the default and the remembered preference, to at least high.
+// a preset chosen in the editor for this send arrives as its own value and is left alone, so sd stays possible.
+TGMediaVideoConversionPreset TGMediaVideoPresetForHighQualitySetting(TGMediaVideoConversionPreset preset)
+{
+    NSNumber *enabled = [[NSUserDefaults standardUserDefaults] objectForKey:@"telepath.flags.sendMediaInHighQuality"];
+    if (enabled != nil && enabled.boolValue) {
+        if (preset == TGMediaVideoConversionPresetCompressedDefault) {
+            NSNumber *preferred = [[NSUserDefaults standardUserDefaults] objectForKey:@"TG_preferredVideoPreset_v0"];
+            preset = preferred != nil ? (TGMediaVideoConversionPreset)preferred.integerValue : TGMediaVideoConversionPresetCompressedDefault;
+        }
+        if (preset < TGMediaVideoConversionPresetCompressedHigh) {
+            preset = TGMediaVideoConversionPresetCompressedHigh;
+        }
+    }
+    return preset;
+}
+
 @implementation TGMediaVideoConverter
 
 + (SSignal *)convertAVAsset:(AVAsset *)avAsset adjustments:(TGMediaVideoEditAdjustments *)adjustments path:(NSString *)path watcher:(TGMediaVideoFileWatcher *)watcher entityRenderer:(id<TGPhotoPaintEntityRenderer>)entityRenderer
@@ -922,6 +940,8 @@
     {
         NSNumber *presetValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"TG_preferredVideoPreset_v0"];
         preset = presetValue != nil ? (TGMediaVideoConversionPreset)presetValue.integerValue : TGMediaVideoConversionPresetCompressedMedium;
+        // Telepath: send media in hd lifts the default preset.
+        preset = TGMediaVideoPresetForHighQualitySetting(preset);
     }
     return preset;
 }

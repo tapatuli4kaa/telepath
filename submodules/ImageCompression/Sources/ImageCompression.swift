@@ -2,6 +2,9 @@ import Foundation
 import AVFoundation
 import UIKit
 import MozjpegBinding
+// telepath: spoof media origin reads its option from TelepathFlags.
+import TelegramCore
+import TelepathMediaOrigin
 
 public func scaleImageToPixelSize(image: UIImage, size: CGSize) -> UIImage? {
     UIGraphicsBeginImageContextWithOptions(size, true, 1.0)
@@ -18,7 +21,17 @@ public func extractImageExtraScans(_ data: Data) -> [Int] {
     }
 }
 
+// telepath: encodes at the quality it is given, optionally with 4:4:4 chroma, and progressively like every jpeg the
+// app sends. `compressImageToJPEG` always writes mozjpeg's fixed 72 / 4:2:0, right for photographs and wrong for
+// screenshots of text (the message shot uses this).
+public func compressImageToProgressiveJPEG(_ image: UIImage, quality: Int, disableChromaSubsampling: Bool, tempFilePath: String) -> Data? {
+    telepathSyncMediaOrigin()
+    return compressProgressiveJPEGData(image, tempFilePath, Int32(quality), disableChromaSubsampling)
+}
+
 public func compressImageToJPEG(_ image: UIImage, quality: Float, tempFilePath: String) -> Data? {
+    // telepath: the header outgoing jpegs claim follows messages ▸ spoof media origin.
+    telepathSyncMediaOrigin()
     if let result = compressJPEGData(image, tempFilePath) {
         return result
     }
@@ -102,4 +115,37 @@ public func compressImageMiniThumbnail(_ image: UIImage, type: MiniThumbnailType
 
         return data
     }
+}
+
+// telepath: messages ▸ spoof media origin. tells the jpeg encoder what outgoing headers should claim. an empty id, or
+// one naming no available target, leaves the encoder at its defaults; unknown randomizes the jfif density for each
+// jpeg without adding identifying metadata.
+public func telepathApplyMediaOrigin(targetId: String) {
+    if targetId == TelepathMediaOrigin.unknownTargetId {
+        telepathSetJPEGOrigin(0, 0, 0, nil, true)
+        return
+    }
+    guard let target = TelepathMediaOrigin.target(id: targetId) else {
+        telepathSetJPEGOrigin(0, 0, 0, nil, false)
+        return
+    }
+    let iccData = target.iccSegmentBody.map({ Data($0) })
+    telepathSetJPEGOrigin(target.densityUnit, target.xDensity, target.yDensity, iccData, false)
+}
+
+private let telepathMediaOriginLock = NSLock()
+private var telepathAppliedMediaOriginTargetId: String?
+
+// telepath: applies TelepathFlags.mediaOriginTargetId to the encoder when it differs from what was last applied, so
+// neither launch nor the settings page has to call into this module: every encode picks up the current choice.
+private func telepathSyncMediaOrigin() {
+    let targetId = TelepathFlags.mediaOriginTargetId
+    telepathMediaOriginLock.lock()
+    if telepathAppliedMediaOriginTargetId == targetId {
+        telepathMediaOriginLock.unlock()
+        return
+    }
+    telepathAppliedMediaOriginTargetId = targetId
+    telepathApplyMediaOrigin(targetId: targetId)
+    telepathMediaOriginLock.unlock()
 }

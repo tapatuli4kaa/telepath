@@ -387,7 +387,28 @@ final class CoreListChatHistoryBackend: ASDisplayNode, ChatHistoryListViewBacken
     // visible, because in that pre-threshold window the content is not yet scrolling — so the inset
     // compensation is the only thing moving it, in the same direction and by the same amount the finger
     // would have. The handover is continuous rather than a step.
-    private(set) var isTracking = false
+    // Telepath: the finger's drag holds the screen's full rate on promotion. the physics engine stops its sampling link at
+    // drag begin, and its rate hints cover the inertia only, so a finger-driven move ran at 60-80 hz. the shared driver
+    // never pins in low power mode.
+    private(set) var isTracking = false {
+        didSet {
+            if self.isTracking {
+                if self.dragFrameRateLink == nil {
+                    self.dragFrameRateLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, requiresMaximumFrameRate: true, { _ in })
+                }
+            } else {
+                self.releaseDragFrameRate()
+            }
+        }
+    }
+    // Telepath: see `isTracking`.
+    private var dragFrameRateLink: SharedDisplayLinkDriver.Link?
+
+    // Telepath: see `isTracking`.
+    private func releaseDragFrameRate() {
+        self.dragFrameRateLink?.invalidate()
+        self.dragFrameRateLink = nil
+    }
 
     // Backing state for the header flashing driver in CoreListChatHistoryHeaders.swift.
     // `SwiftSignalKit.Timer` explicitly: `Timer` alone is ambiguous here, since Foundation's is in
@@ -1022,7 +1043,15 @@ final class CoreListChatHistoryBackend: ASDisplayNode, ChatHistoryListViewBacken
         }
     }
 
+    // Telepath: a chat that leaves the screen mid-drag gets no drag end; its link would keep the screen pinned.
+    override func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.releaseDragFrameRate()
+    }
+
     deinit {
+        // Telepath: the pinned link goes with the list.
+        self.dragFrameRateLink?.invalidate()
         // The timer holds `self` weakly, so this is not a cycle — but a fired timer on a dead
         // backend is still wasted work on the main run loop.
         self.headerFlashTimer?.invalidate()

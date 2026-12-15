@@ -41,6 +41,8 @@ import AdsInfoScreen
 import AdsReportScreen
 import WalletContext
 import WalletSendScreen
+import ChatMessageItem
+import PeerInfoUI
  
 private struct MessageContextMenuData {
     let starStatus: Bool?
@@ -966,9 +968,12 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         let isPremium = accountPeer?.isPremium ?? false
 
         var actions: [ContextMenuItem] = []
+        // Telepath: the actions below carry `TelepathContextMenuAction` ids, by which the context menu settings hide and
+        // order them; this is where the menu's telepath row goes (before "select from user") when any is hidden.
+        var telepathActionsIndex: Int?
 
         if isSharedMediaPolls && messages.count == 1 {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.SharedMedia_ViewInChat, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.viewInChat, text: chatPresentationInterfaceState.strings.SharedMedia_ViewInChat, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/GoToMessage"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, _ in
                 c?.dismiss(completion: {
@@ -1008,7 +1013,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 }
             }
             if !isPremiumSticker || chatPresentationInterfaceState.isPremium {
-                actions.append(.action(ContextMenuActionItem(text: starStatus ? chatPresentationInterfaceState.strings.Stickers_RemoveFromFavorites : chatPresentationInterfaceState.strings.Stickers_AddToFavorites, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.addToFavorites, text: starStatus ? chatPresentationInterfaceState.strings.Stickers_RemoveFromFavorites : chatPresentationInterfaceState.strings.Stickers_AddToFavorites, icon: { theme in
                     return generateTintedImage(image: starStatus ? UIImage(bundleImageName: "Chat/Context Menu/Unfave") : UIImage(bundleImageName: "Chat/Context Menu/Fave"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     interfaceInteraction.toggleMessageStickerStarred(messages[0].id)
@@ -1039,7 +1044,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                                 callId = CallId(id: id, accessHash: accessHash)
                             }
                             
-                            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Call_ShareStats, icon: { theme in
+                            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.shareCallStats, text: chatPresentationInterfaceState.strings.Call_ShareStats, icon: { theme in
                                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
                             }, action: { _, f in
                                 f(.dismissWithoutContent)
@@ -1066,7 +1071,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 }
             }
             if let callId = callId {
-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Call_RateCall, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.rateCall, text: chatPresentationInterfaceState.strings.Call_RateCall, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Rate"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     let _ = controllerInteraction.rateCall(message, callId, isVideo)
@@ -1115,7 +1120,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     
                     if !isAlreadyAdded {
                         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-                        actions.append(.action(ContextMenuActionItem(text: presentationData.strings.Chat_SaveForNotifications, icon: { theme in
+                        actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.saveTelegramTone, text: presentationData.strings.Chat_SaveForNotifications, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/DownloadTone"), color: theme.actionSheet.primaryTextColor)
                         }, action: { _, f in
                             f(.default)
@@ -1168,7 +1173,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 }
             }
             if isLargeFile {
-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_IncreaseSpeed, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.increaseSpeed, text: chatPresentationInterfaceState.strings.Conversation_IncreaseSpeed, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Speed"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     let context = context
@@ -1193,7 +1198,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         if !isPinnedMessages, !isReplyThreadHead, data.canReply {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuReply, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.reply, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuReply, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Reply"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, _ in
                 interfaceInteraction.setupReplyMessage(messages[0].id, nil, { transition, completed in
@@ -1231,7 +1236,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             } else {
                 sendGiftTitle = chatPresentationInterfaceState.strings.Conversation_ContextMenuSendAnotherGift
             }
-            actions.append(.action(ContextMenuActionItem(text: sendGiftTitle, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.sendGift, text: sendGiftTitle, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Gift"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
                 let _ = controllerInteraction.sendGift(message.id.peerId)
@@ -1263,7 +1268,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         if data.messageActions.options.contains(.sendScheduledNow) {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.ScheduledMessages_SendNow, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.sendNow, text: chatPresentationInterfaceState.strings.ScheduledMessages_SendNow, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Resend"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, _ in
                 if messages.contains(where: { $0.pendingProcessingAttribute != nil }) {
@@ -1291,7 +1296,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         if data.messageActions.options.contains(.editScheduledTime) {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.ScheduledMessages_EditTime, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.editTime, text: chatPresentationInterfaceState.strings.ScheduledMessages_EditTime, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Schedule"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
                 controllerInteraction.editScheduledMessagesTime(selectAll ? messages.map { $0.id } : [message.id])
@@ -1368,11 +1373,38 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         let isCopyProtected = chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()
+
+        // Telepath: the shot, a picture of the message to share (the screen the selection panel opens too). An album
+        // arrives here as its whole group, which is what the shot draws. copy-protected messages get no shot, as in the
+        // selection panel.
+        if TelepathFlags.messageShot, let telepathShotMessages = interfaceInteraction.telepathShotMessages, !messages.contains(where: { $0.containsSecretMedia }), !isCopyProtected, !messages.contains(where: { $0.isCopyProtected() }), !isExpired, !isAction {
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.shot, text: TelepathStrings(chatPresentationInterfaceState.strings).contextMenuShot, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "TelepathShot"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.default)
+                // telepath: the ticks the chat draws on these messages (read or not), from the pressed item's own flags.
+                var unreadMessageIds = Set<EngineMessage.Id>()
+                switch messageNode?.item?.content {
+                case let .message(message, read, _, _, _):
+                    if !read {
+                        unreadMessageIds.insert(message.id)
+                    }
+                case let .group(groupMessages):
+                    for (message, read, _, _, _) in groupMessages where !read {
+                        unreadMessageIds.insert(message.id)
+                    }
+                case .none:
+                    break
+                }
+                telepathShotMessages(messages, hasExpandedAudioTranscription ? Set(messages.map { $0.id }) : Set(), unreadMessageIds)
+            })))
+        }
+
         if !messageText.isEmpty || richMessageMarkdown != nil || (resourceAvailable && isImage) || diceEmoji != nil {
             if !isExpired {
                 if !isPoll {
                     if !isCopyProtected {
-                        actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
+                        actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.copy, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
                         }, action: { _, f in
                             if let diceEmoji = diceEmoji {
@@ -1494,7 +1526,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     canTranslate = false
                 }
                 if canTranslate {
-                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuTranslate, icon: { theme in
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.translate, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuTranslate, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
                         if let richTranslationPage {
@@ -1516,7 +1548,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 }
                 
                 if isSpeakSelectionEnabled() && !messageText.isEmpty {
-                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSpeak, icon: { theme in
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.speak, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSpeak, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Message"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
                         var text = messageText
@@ -1545,7 +1577,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             if let stickerFile = message.effectiveMedia.compactMap({ $0 as? TelegramMediaFile }).first(where: { $0.isSticker || $0.isCustomEmoji }) {
                 let stickerId = stickerFile.fileId.id
                 let isEmoji = stickerFile.isCustomEmoji
-                actions.append(.action(ContextMenuActionItem(text: isEmoji ? telepathIdStrings.copyEmojiId : telepathIdStrings.copyStickerId, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.copyStickerId, text: isEmoji ? telepathIdStrings.copyEmojiId : telepathIdStrings.copyStickerId, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     UIPasteboard.general.string = "\(stickerId)"
@@ -1569,7 +1601,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     // Several different emoji: all their ids, one per line, in the order they appear.
                     let isSingle = customEmojiFileIds.count == 1
                     let idsText = customEmojiFileIds.map { "\($0)" }.joined(separator: "\n")
-                    actions.append(.action(ContextMenuActionItem(text: isSingle ? telepathIdStrings.copyEmojiId : telepathIdStrings.copyEmojiIds, icon: { theme in
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.copyStickerId, text: isSingle ? telepathIdStrings.copyEmojiId : telepathIdStrings.copyEmojiIds, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
                         UIPasteboard.general.string = idsText
@@ -1596,7 +1628,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 }
             }
             if let mediaReference = mediaReference {
-                actions.append(.action(ContextMenuActionItem(text: isVideo ? chatPresentationInterfaceState.strings.Gallery_SaveVideo : chatPresentationInterfaceState.strings.Gallery_SaveImage, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.saveMedia, text: isVideo ? chatPresentationInterfaceState.strings.Gallery_SaveVideo : chatPresentationInterfaceState.strings.Gallery_SaveImage, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     let _ = (saveToCameraRoll(context: context, userLocation: .peer(message.id.peerId), mediaReference: mediaReference)
@@ -1630,7 +1662,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             for media in message.effectiveMedia {
                 if let file = media as? TelegramMediaFile {
                     if file.isMusic {
-                        actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_SaveToFiles, icon: { theme in
+                        actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.saveToFiles, text: chatPresentationInterfaceState.strings.Conversation_SaveToFiles, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
                         }, action: { _, f in
                             controllerInteraction.saveMediaToFiles(message.id)
@@ -1643,7 +1675,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         if (loggingSettings.logToFile || loggingSettings.logToConsole) && !downloadableMediaResourceInfos.isEmpty {
-            actions.append(.action(ContextMenuActionItem(text: "Send Logs", icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.sendLogs, text: "Send Logs", icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Message"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
                 triggerDebugSendLogsUI(context: context, additionalInfo: "User has requested download logs for \(downloadableMediaResourceInfos)", pushController: { c in
@@ -1685,7 +1717,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             } else {
                 text = chatPresentationInterfaceState.strings.Conversation_ContextViewThread
             }
-            actions.append(.action(ContextMenuActionItem(text: text, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.messageReplies, text: text, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Replies"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, _ in
                 c?.dismiss(completion: {
@@ -1714,7 +1746,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         if data.canEdit && !isPinnedMessages && !isMigrated {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_MessageDialogEdit, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.edit, text: chatPresentationInterfaceState.strings.Conversation_MessageDialogEdit, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, f in
                 if let _ = activeTodo {
@@ -1728,6 +1760,20 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             })))
         }
         
+        // Telepath: a document gets another name. One still being sent goes out again under the new name; a sent one is
+        // edited with the same data uploaded again.
+        if messages.count == 1, activeTodo == nil, !isPinnedMessages, !isMigrated, let renameMessage = messages.first, TelepathFileRename.renamableFile(message: renameMessage) != nil, TelepathFileRename.isSending(renameMessage) || data.canEdit {
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.renameFile, text: TelepathStrings(chatPresentationInterfaceState.strings).contextMenuRenameFile, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/TagEditName"), color: theme.actionSheet.primaryTextColor)
+            }, action: { c, _ in
+                c?.dismiss(completion: {
+                    TelepathFileRename.renameFile(context: context, message: renameMessage, present: { controller in
+                        controllerInteraction.presentController(controller, nil)
+                    })
+                })
+            })))
+        }
+
         if let message = messages.first, message.id.namespace == Namespaces.Message.Cloud, let channel = message.peers[message.id.peerId] as? TelegramChannel, channel.isMonoForum {
             var canSuggestPost = true
             for media in message.media {
@@ -1738,21 +1784,21 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             
             if canSuggestPost {
                 if message.attributes.contains(where: { $0 is SuggestedPostMessageAttribute }) {
-                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Chat_ContextMenu_SuggestedPost_EditMessage, icon: { theme in
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.edit, text: chatPresentationInterfaceState.strings.Chat_ContextMenu_SuggestedPost_EditMessage, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
                     }, action: { c, _ in
                         c?.dismiss(completion: {
                             interfaceInteraction.openSuggestPost(message, .editMessage)
                         })
                     })))
-                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Chat_ContextMenu_SuggestedPost_EditTime, icon: { theme in
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.editTime, text: chatPresentationInterfaceState.strings.Chat_ContextMenu_SuggestedPost_EditTime, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Calendar"), color: theme.actionSheet.primaryTextColor)
                     }, action: { c, _ in
                         c?.dismiss(completion: {
                             interfaceInteraction.openSuggestPost(message, .editTime)
                         })
                     })))
-                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Chat_ContextMenu_SuggestedPost_EditPrice, icon: { theme in
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.editPrice, text: chatPresentationInterfaceState.strings.Chat_ContextMenu_SuggestedPost_EditPrice, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/PriceTag"), color: theme.actionSheet.primaryTextColor)
                     }, action: { c, _ in
                         c?.dismiss(completion: {
@@ -1760,7 +1806,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         })
                     })))
                 } else {
-                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Chat_ContextMenu_SuggestedPost_Create, icon: { theme in
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.suggestPost, text: chatPresentationInterfaceState.strings.Chat_ContextMenu_SuggestedPost_Create, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Customize"), color: theme.actionSheet.primaryTextColor)
                     }, action: { c, _ in
                         c?.dismiss(completion: {
@@ -1779,7 +1825,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 }
             }
             if hasSelected, !activePoll.revotingDisabled {
-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_UnvotePoll, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.unvote, text: chatPresentationInterfaceState.strings.Conversation_UnvotePoll, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Unvote"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     interfaceInteraction.requestUnvoteInMessage(messages[0].id)
@@ -1801,7 +1847,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 canAppend = true
             }
             if canAppend {
-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Chat_Todo_ContextMenu_AddTask, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.addTask, text: chatPresentationInterfaceState.strings.Chat_Todo_ContextMenu_AddTask, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddCircle"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     interfaceInteraction.editTodoMessage(messages[0].id, nil, true)
@@ -1830,13 +1876,13 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
             
             if let pinnedSelectedMessageId = pinnedSelectedMessageId {
-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_Unpin, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.pin, text: chatPresentationInterfaceState.strings.Conversation_Unpin, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Unpin"), color: theme.actionSheet.primaryTextColor)
                 }, action: { c, _ in
                     interfaceInteraction.unpinMessage(pinnedSelectedMessageId, false, c)
                 })))
             } else {
-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_Pin, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.pin, text: chatPresentationInterfaceState.strings.Conversation_Pin, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Pin"), color: theme.actionSheet.primaryTextColor)
                 }, action: { c, _ in
                     interfaceInteraction.pinMessage(messages[0].id, c)
@@ -1877,7 +1923,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 case .quiz:
                     stopPollAction = chatPresentationInterfaceState.strings.Conversation_StopQuiz
                 }
-                actions.append(.action(ContextMenuActionItem(text: stopPollAction, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.stopPoll, text: stopPollAction, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/StopPoll"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     interfaceInteraction.requestStopPollInMessage(messages[0].id)
@@ -1887,7 +1933,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         if let message = messages.first, let copyLinkKind = chatMessageCopyLinkKind(message: message), let channel = message.peers[message.id.peerId] as? TelegramChannel, !isReplyThreadHead, !isMigrated {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopyLink, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.copyLink, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopyLink, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Link"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
                 var threadMessageId: EngineMessage.Id?
@@ -1968,7 +2014,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     } else if let file = media as? TelegramMediaFile, !isCopyProtected {
                         if file.isVideo {
                             if file.isAnimated && !file.isVideoSticker {
-                                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_SaveGif, icon: { theme in
+                                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.saveGif, text: chatPresentationInterfaceState.strings.Conversation_SaveGif, icon: { theme in
                                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
                                 }, action: { _, f in
                                     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
@@ -2016,7 +2062,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         if let editStickerFile {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Stickers_EditSticker, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.editSticker, text: chatPresentationInterfaceState.strings.Stickers_EditSticker, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Draw"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
                 f(.dismissWithoutContent)
@@ -2025,7 +2071,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         if data.messageActions.options.contains(.viewStickerPack) {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.StickerPack_ViewPack, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.viewStickerSet, text: chatPresentationInterfaceState.strings.StickerPack_ViewPack, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Sticker"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
                 let _ = controllerInteraction.openMessage(message, OpenMessageParams(mode: .default))
@@ -2035,27 +2081,136 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
 
         if data.messageActions.options.contains(.forward) {
             if !isCopyProtected {
-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.forward, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     interfaceInteraction.forwardMessages(selectAll || isImage ? messages : [message])
                     f(.dismissWithoutContent)
                 })))
+
+                // Telepath: forwarding without the sender's name, next to forward as it is a way of forwarding.
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.hideForwardName, text: TelepathStrings(chatPresentationInterfaceState.strings).contextMenuHideSenderName, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    let messagesToForward = selectAll || isImage ? messages : [message]
+                    let forwardOptions = ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false)
+                    if let chatController = interfaceInteraction.chatController() as? ChatControllerImpl {
+                        chatController.forwardMessages(messageIds: messagesToForward.map { $0.id }, options: forwardOptions)
+                    } else {
+                        interfaceInteraction.forwardMessages(messagesToForward)
+                    }
+                    f(.dismissWithoutContent)
+                })))
+
+                // Telepath: forwards the message to Saved Messages at once.
+                if message.id.peerId != context.account.peerId {
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.saveToCloud, text: TelepathStrings(chatPresentationInterfaceState.strings).contextMenuSaveToCloud, icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Fave"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        let messagesToSave = selectAll || isImage ? messages : [message]
+                        if let chatController = interfaceInteraction.chatController() as? ChatControllerImpl {
+                            chatController.telepathSaveMessagesToCloud(messageIds: messagesToSave.map { $0.id })
+                        } else {
+                            interfaceInteraction.forwardMessages(messagesToSave)
+                        }
+                        f(.dismissWithoutContent)
+                    })))
+                }
             }
         }
-        
+
+        // Telepath: the telepath row's place, after forward and save to cloud, also when "select from user" is not
+        // offered (pinned messages, a thread's head, no selection); otherwise it would end up after delete and select.
+        telepathActionsIndex = actions.count
+        // Telepath: selects every stored message of the same author in this chat (and thread).
+        if !isPinnedMessages, !isReplyThreadHead, data.canSelect {
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.selectFromUser, text: TelepathStrings(chatPresentationInterfaceState.strings).contextMenuSelectFromUser, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/SelectAll"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                guard let authorId = message.author?.id else {
+                    interfaceInteraction.beginMessageSelection([message.id], { transition in
+                        f(.custom(transition))
+                    })
+                    return
+                }
+
+                let progressSignal = Signal<Never, NoError> { _ in
+                    let overlayController = OverlayStatusController(theme: chatPresentationInterfaceState.theme, type: .loading(cancelled: nil))
+                    controllerInteraction.presentGlobalOverlayController(overlayController, nil)
+                    return ActionDisposable { [weak overlayController] in
+                        Queue.mainQueue().async {
+                            overlayController?.dismiss()
+                        }
+                    }
+                }
+                |> runOn(Queue.mainQueue())
+                |> delay(0.2, queue: Queue.mainQueue())
+                let progressDisposable = progressSignal.start()
+                let _ = (context.engine.messages.telepathMessageIdsFromAuthor(peerId: message.id.peerId, authorId: authorId, threadId: chatPresentationInterfaceState.chatLocation.threadId)
+                |> deliverOnMainQueue).startStandalone(next: { ids in
+                    interfaceInteraction.beginMessageSelection(ids.isEmpty ? [message.id] : ids, { transition in
+                        f(.custom(transition))
+                    })
+                    progressDisposable.dispose()
+                }, completed: {
+                    progressDisposable.dispose()
+                })
+            })))
+        }
+
         if data.messageActions.options.contains(.report) {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuReport, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.report, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuReport, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Report"), color: theme.actionSheet.primaryTextColor)
             }, action: { controller, f in
                 interfaceInteraction.reportMessages(messages, controller)
             })))
         } else if message.id.peerId.isReplies {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuBlock, textColor: .destructive, icon: { theme in
+            // Telepath: the replies chat's block takes report's place, so the context menu settings treat it as report.
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.report, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuBlock, textColor: .destructive, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.destructiveActionTextColor)
             }, action: { controller, f in
                 interfaceInteraction.blockMessageAuthor(message, controller)
             })))
+        }
+
+        // Telepath: an admin who can ban members restricts the message's author from here.
+        if let peer = chatPresentationInterfaceState.renderedPeer?.peer ?? message.peers[message.id.peerId] {
+            let hasRestrictPermission: Bool
+            if let channel = peer as? TelegramChannel {
+                hasRestrictPermission = channel.hasPermission(.banMembers)
+            } else if let group = peer as? TelegramGroup {
+                switch group.role {
+                case .creator:
+                    hasRestrictPermission = true
+                case let .admin(adminRights, _):
+                    hasRestrictPermission = adminRights.rights.contains(.canBanUsers)
+                case .member:
+                    hasRestrictPermission = false
+                }
+            } else {
+                hasRestrictPermission = false
+            }
+
+            if let user = message.author as? TelegramUser, user.id != context.account.peerId, hasRestrictPermission {
+                let banDisposables = DisposableDict<EnginePeer.Id>()
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.restrict, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuBan, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    let participantSignal: Signal<ChannelParticipant?, NoError>
+                    if peer is TelegramChannel {
+                        participantSignal = context.engine.peers.fetchChannelParticipant(peerId: peer.id, participantId: user.id)
+                    } else if peer is TelegramGroup {
+                        participantSignal = .single(.member(id: user.id, invitedAt: 0, adminInfo: nil, banInfo: nil, rank: nil, subscriptionUntilDate: nil))
+                    } else {
+                        participantSignal = .single(nil)
+                    }
+                    banDisposables.set((participantSignal
+                    |> deliverOnMainQueue).startStrict(next: { participant in
+                        controllerInteraction.presentController(channelBannedMemberController(context: context, peerId: peer.id, memberId: user.id, initialParticipant: participant, updated: { _ in }, upgradedToSupergroup: { _, f in f() }), ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
+                    }), forKey: user.id)
+                    f(.dismissWithoutContent)
+                })))
+            }
         }
         
         var clearCacheAsDelete = false
@@ -2073,7 +2228,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
             
             if infoSummaryData.canViewStats, forwards >= 1 || views >= 100 {
-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextViewStats, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.statistics, text: chatPresentationInterfaceState.strings.Conversation_ContextViewStats, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Statistics"), color: theme.actionSheet.primaryTextColor)
                 }, action: { c, _ in
                     c?.dismiss(completion: {
@@ -2089,7 +2244,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         if !hasViewStats, messages[0].forwardInfo == nil {
             for media in message.media {
                 if let poll = media as? TelegramMediaPoll, message.id.namespace == Namespaces.Message.Cloud, poll.pollId.namespace == Namespaces.Media.CloudPoll, poll.results.canViewStats {
-                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ViewPollStats, icon: { theme in
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.pollStats, text: chatPresentationInterfaceState.strings.Conversation_ViewPollStats, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Statistics"), color: theme.actionSheet.primaryTextColor)
                     }, action: { c, _ in
                         c?.dismiss(completion: {
@@ -2117,7 +2272,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 } else {
                     title = chatPresentationInterfaceState.strings.Conversation_ContextMenuAddFactCheck
                 }
-                actions.append(.action(ContextMenuActionItem(text: title, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.factCheck, text: title, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/FactCheck"), color: theme.actionSheet.primaryTextColor)
                 }, action: { c, f in
                     c?.dismiss(completion: {
@@ -2128,7 +2283,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         if isReplyThreadHead {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ViewInChannel, icon: { theme in
+            actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.viewInChannel, text: chatPresentationInterfaceState.strings.Conversation_ViewInChannel, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/GoToMessage"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, _ in
                 c?.dismiss(completion: {
@@ -2187,7 +2342,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     iconName = "Chat/Context Menu/DeletePaid"
                 }
                 
-                actions.append(.action(ContextMenuActionItem(text: title, textColor: .destructive, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.delete, text: title, textColor: .destructive, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: iconName), color: theme.actionSheet.destructiveActionTextColor)
                 }, action: { controller, f in
                     if isEditing {
@@ -2218,7 +2373,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     actions.append(.separator)
                 }
 
-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSelect, icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.select, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSelect, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Select"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     interfaceInteraction.beginMessageSelection(selectAll ? messages.map { $0.id } : [message.id], { transition in
@@ -2233,7 +2388,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     actions.append(.separator)
                 }
 
-                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSelectAll(Int32(messages.count)), icon: { theme in
+                actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.select, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSelectAll(Int32(messages.count)), icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/SelectAll"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     interfaceInteraction.beginMessageSelection(messages.map { $0.id }, { transition in
@@ -2283,6 +2438,52 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }), false), at: 0)
         }
         
+        // Telepath: the actions the context menu settings hide are in the list of the menu's telepath row instead, which the
+        // menu has only when it hides any of this message's actions.
+        let telepathHiddenActions = TelepathFlags.contextMenuHiddenActions
+        var telepathActions: [ContextMenuItem] = []
+        if let index = telepathActionsIndex {
+            let adjustedIndex = min(actions.count, index + (canViewAuthor ? 1 : 0))
+            let removedBeforeAnchor = actions.prefix(adjustedIndex).filter { telepathContextMenuItemIsHidden($0, hidden: telepathHiddenActions) }.count
+            telepathActionsIndex = adjustedIndex - removedBeforeAnchor
+        }
+        actions = actions.filter { item in
+            if telepathContextMenuItemIsHidden(item, hidden: telepathHiddenActions) {
+                telepathActions.append(item)
+                return false
+            }
+            return true
+        }
+        if !telepathActions.isEmpty {
+            var telepathSubmenu = telepathOrderedMessageActions(telepathActions)
+            var popTelepathItems: (() -> Void)?
+            telepathSubmenu.insert(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Common_Back, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.actionSheet.primaryTextColor)
+            }, iconPosition: .left, action: { _, _ in
+                popTelepathItems?()
+            })), at: 0)
+            telepathSubmenu.insert(.separator, at: 1)
+            let submenuItems = telepathSubmenu
+            let telepathRow: ContextMenuItem = .action(ContextMenuActionItem(id: TelepathContextMenuAction.telepath, text: TelepathStrings(chatPresentationInterfaceState.strings).contextMenuTelepathRow, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/TelepathLogo"), color: theme.actionSheet.primaryTextColor)
+            }, action: { c, _ in
+                popTelepathItems = { [weak c] in
+                    c?.popItems()
+                }
+                c?.pushItems(items: .single(ContextController.Items(content: .list(submenuItems))))
+            }))
+            var insertionIndex = min(telepathActionsIndex ?? actions.count, actions.count)
+            if insertionIndex > 0 {
+                if case .separator = actions[insertionIndex - 1] {
+                } else {
+                    actions.insert(.separator, at: insertionIndex)
+                    insertionIndex += 1
+                }
+            }
+            actions.insert(telepathRow, at: insertionIndex)
+        }
+        actions = telepathCollapsedSeparators(actions)
+
         if let peer = message.peers[message.id.peerId], (canViewStats || reactionCount != 0) {
             var hasReadReports = false
             if let channel = peer as? TelegramChannel {
@@ -2452,7 +2653,9 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         // Telepath: when the original of a forwarded message was written, on top of the rows about the message.
-        if TelepathSettings.showForwardDates, let forwardInfo = message.forwardInfo, !forwardInfo.flags.contains(.isImported), forwardInfo.date > 0 {
+        // telepath: not on a channel's post that the server forwarded into the channel's discussion group by itself:
+        // that copy was written when the post was, so the row would only repeat the message's own time.
+        if TelepathSettings.showForwardDates, let forwardInfo = message.forwardInfo, !forwardInfo.flags.contains(.isImported), forwardInfo.date > 0, !telepathIsAutomaticDiscussionForward(message: message, accountPeerId: context.account.peerId) {
             if let first = actions.first, case let .custom(firstItem, _) = first, firstItem is ChatReadReportContextItem {
             } else if !actions.isEmpty {
                 actions.insert(.separator, at: 0)
@@ -2479,7 +2682,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     })))
                 }
                 if !messageText.isEmpty || richMessageMarkdown != nil || (resourceAvailable && isImage) || diceEmoji != nil {
-                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.copy, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
                         if let richMessageInstantPage {
@@ -2529,7 +2732,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 
                 if message.id.namespace == Namespaces.Message.QuickReplyCloud || message.id.namespace == Namespaces.Message.WelcomeMessageCloud {
                     if data.canEdit {
-                        actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_MessageDialogEdit, icon: { theme in
+                        actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.edit, text: chatPresentationInterfaceState.strings.Conversation_MessageDialogEdit, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
                         }, action: { c, f in
                             interfaceInteraction.setupEditMessage(messages[0].id, { transition in
@@ -2543,7 +2746,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     if !actions.isEmpty {
                         actions.append(.separator)
                     }
-                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuDelete, textColor: .destructive, icon: { theme in
+                    actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.delete, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuDelete, textColor: .destructive, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.actionSheet.destructiveActionTextColor)
                     }, action: { [weak customChatContents] _, f in
                         f(.dismissWithoutContent)
@@ -2608,8 +2811,65 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        return ContextController.Items(content: .list(actions), tip: nil)
+        // Telepath: in the order the context menu settings give.
+        return ContextController.Items(content: .list(telepathOrderedMessageActions(actions)), tip: nil)
     }
+}
+
+// Telepath: whether the context menu settings put a menu item into the list of the menu's telepath row.
+private func telepathContextMenuItemIsHidden(_ item: ContextMenuItem, hidden: Set<String>) -> Bool {
+    if case let .action(action) = item, let id = action.id?.base as? TelepathContextMenuAction, id.canHide, hidden.contains(id.rawValue) {
+        return true
+    }
+    return false
+}
+
+// Telepath: the menu without two separators in a row, or one at its end, which hidden actions can leave behind.
+private func telepathCollapsedSeparators(_ items: [ContextMenuItem]) -> [ContextMenuItem] {
+    var result: [ContextMenuItem] = []
+    for item in items {
+        if case .separator = item {
+            if let last = result.last, case .separator = last {
+                continue
+            }
+        }
+        result.append(item)
+    }
+    if let last = result.last, case .separator = last {
+        result.removeLast()
+    }
+    return result
+}
+
+// Telepath: the actions in the order the context menu settings give. The actions that can move trade the places they
+// have among themselves; every other item keeps its own.
+private func telepathOrderedMessageActions(_ items: [ContextMenuItem]) -> [ContextMenuItem] {
+    let storedOrder = TelepathFlags.contextMenuOrder
+    if storedOrder.isEmpty {
+        return items
+    }
+    let order = TelepathContextMenuAction.ordered(storedOrder)
+    var ranks: [TelepathContextMenuAction: Int] = [:]
+    for (index, action) in order.enumerated() {
+        ranks[action] = index
+    }
+    func movableId(_ item: ContextMenuItem) -> TelepathContextMenuAction? {
+        if case let .action(action) = item, let id = action.id?.base as? TelepathContextMenuAction, id.canMove {
+            return id
+        }
+        return nil
+    }
+    let slots = items.indices.filter { movableId(items[$0]) != nil }
+    let sorted = slots.sorted { lhs, rhs in
+        let leftRank = movableId(items[lhs]).flatMap { ranks[$0] } ?? Int.max
+        let rightRank = movableId(items[rhs]).flatMap { ranks[$0] } ?? Int.max
+        return leftRank == rightRank ? lhs < rhs : leftRank < rightRank
+    }
+    var result = items
+    for (slot, source) in zip(slots, sorted) {
+        result[slot] = items[source]
+    }
+    return result
 }
 
 private func canPerformDeleteActions(limits: LimitsConfiguration, accountPeerId: EnginePeer.Id, message: EngineRawMessage) -> Bool {
@@ -3424,6 +3684,27 @@ private final class ChatMessageAuthorContextItemNode: ASDisplayNode, ContextMenu
     }
 }
 
+// telepath: whether a message in a discussion group is the copy of a channel post that the server forwarded there by
+// itself (the post's source reference and its forward header both name the linked channel), as opposed to a forward
+// somebody made by hand.
+private func telepathIsAutomaticDiscussionForward(message: EngineRawMessage, accountPeerId: EnginePeer.Id) -> Bool {
+    guard let forwardInfo = message.forwardInfo, message.id.peerId.namespace == Namespaces.Peer.CloudChannel else {
+        return false
+    }
+    if message.id.peerId.isRepliesOrSavedMessages(accountPeerId: accountPeerId) {
+        return false
+    }
+    let forwardPeerIds: [EnginePeer.Id] = [forwardInfo.author?.id, forwardInfo.source?.id].compactMap { $0 }
+    for attribute in message.attributes {
+        if let attribute = attribute as? SourceReferenceMessageAttribute, forwardPeerIds.contains(attribute.messageId.peerId) {
+            return true
+        }
+    }
+    // telepath: no fallback on the message's author: a member posting as the linked channel (send-as) who forwards one
+    // of its posts by hand has that shape too, and the automatic copy always carries the source reference above.
+    return false
+}
+
 final class ChatReadReportContextItem: ContextMenuCustomItem {
     /// A row about the message itself rather than about who read it or reacted to it.
     enum Info {
@@ -3715,8 +3996,9 @@ private final class ChatReadReportContextItemNode: ASDisplayNode, ContextMenuCus
         case let .author(title):
             return title
         case let .forwarded(date):
-            let telepathStrings = TelepathStrings(self.presentationData.strings)
-            return self.timestampText(date, today: { telepathStrings.forwardedWrittenToday($0) }, yesterday: { telepathStrings.forwardedWrittenYesterday($0) }, date: { telepathStrings.forwardedWrittenDate($0) })
+            // telepath: the date and the clock as the join dates write them (the full year, am or pm in uppercase),
+            // with only the words following the lowercase interface.
+            return telepathForwardedWrittenText(strings: self.presentationData.strings, dateTimeFormat: self.presentationData.dateTimeFormat, timestamp: date)
         }
     }
     
@@ -3861,7 +4143,12 @@ private final class ChatReadReportContextItemNode: ASDisplayNode, ContextMenuCus
         var rowWidth = calculatedWidth
         var textWidth = calculatedWidth - sideInset - rightTextInset - iconSize.width - 4.0
         if self.item.info != nil, let maximumWidth {
-            let naturalTextWidth = self.textNode.updateLayout(CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)).width
+            var naturalTextWidth = self.textNode.updateLayout(CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)).width
+            // telepath: the forward date's row keeps as much room after its text as before its icon, so a menu widened
+            // for it does not end right at the last letter.
+            if case .forwarded = self.item.info {
+                naturalTextWidth += 10.0
+            }
             let widths = chatReadReportInfoRowWidths(standardWidth: calculatedWidth, maximumWidth: maximumWidth, textOriginX: textOriginX, masterTextWidth: textWidth, naturalTextWidth: naturalTextWidth)
             rowWidth = widths.rowWidth
             textWidth = widths.textWidth

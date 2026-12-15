@@ -213,6 +213,12 @@ public final class ChatPanelInterfaceInteraction {
     public let requestLayout: (ContainedViewLayoutTransition) -> Void
     public let chatController: () -> ViewController?
     public let statuses: ChatPanelInterfaceInteractionStatuses?
+    
+    // Telepath: the shot. opens the shot sheet for these messages (an album as a whole), with the transcriptions the
+    // chat shows expanded and the messages it draws unread; set by the chat.
+    public var telepathShotMessages: ((_ messages: [EngineRawMessage], _ expandedAudioTranscriptionMessageIds: Set<EngineMessage.Id>, _ unreadMessageIds: Set<EngineMessage.Id>) -> Void)?
+    // Telepath: the shot of the selected messages (the selection panel's button).
+    public var telepathShotSelectedMessages: (() -> Void)?
         
     public init(
         setupReplyMessage: @escaping (EngineMessage.Id?, EngineMessageReplyInnerSubject?, @escaping (ContainedViewLayoutTransition, @escaping () -> Void) -> Void) -> Void,

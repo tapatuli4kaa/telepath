@@ -38,17 +38,27 @@ private func storeUneditedVideoMessage(
     hasAdjustments: Bool,
     liveUploadId: Int64?,
     store: (Int64, Data) -> Bool
-) -> Int64? {
+) -> (id: Int64, containerSpoof: TelepathRoundVideoSpoof)? {
     guard !hasAdjustments,
-          let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
+          var data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
           !data.isEmpty else {
         return nil
+    }
+    // Telepath: "spoof round video origin" rewrites the container fields that name the recorder. the live upload sent
+    // the file as recorded, so a spoofed one is uploaded afresh from these bytes. the target is returned only when the
+    // container was patched (`.off` otherwise), for the file name to match it.
+    var liveUploadId = liveUploadId
+    var containerSpoof: TelepathRoundVideoSpoof = .off
+    let telepathSpoof = TelepathRoundVideoSpoof.current
+    if telepathSpoof != .off, telepathSpoof.patchContainer(&data) {
+        liveUploadId = nil
+        containerSpoof = telepathSpoof
     }
     let id = liveUploadId ?? Int64.random(in: Int64.min ... Int64.max)
     guard store(id, data) else {
         return nil
     }
-    return id
+    return (id, containerSpoof)
 }
 
 struct CameraState: Equatable {
@@ -1081,7 +1091,9 @@ public class VideoMessageCameraScreen: ViewController {
             let experimentalSettings = self.context.sharedContext.immediateExperimentalUISettings
             let useModernVideoMessagePipeline = experimentalSettings.useModernVideoMessagePipeline ?? (self.context.getAppConfigValue("ios_killswitch_disable_neo_round_camera_v2") == nil)
             let mode: NeoCameraImpl.RoundVideoMode?
-            switch useModernVideoMessagePipeline ? experimentalSettings.videoMessageCameraMode : .legacy {
+            // Telepath: the new camera films at a fixed 30 fps; the legacy one does telepath's frame rate, hd, x0.5 and
+            // voice effects.
+            switch (useModernVideoMessagePipeline && !TelepathFlags.roundVideoNeedsLegacyCamera) ? experimentalSettings.videoMessageCameraMode : .legacy {
             case .legacy:
                 mode = nil
             case .vga:
@@ -1114,8 +1126,10 @@ public class VideoMessageCameraScreen: ViewController {
             self.previewContainerContentView.clipsToBounds = true
             self.previewContainerView.addSubview(self.previewContainerContentView)
                         
-            let isDualCameraEnabled = cameraImpl.isDualCameraSupported(forRoundVideo: true)
-            let isFrontPosition = "".isEmpty
+            // Telepath: the camera a round video starts with ("select camera", "rear camera by default"); a rear camera
+            // picked for it does not start the front one too.
+            let isDualCameraEnabled = controller.enableDualCamera && cameraImpl.isDualCameraSupported(forRoundVideo: true)
+            let isFrontPosition = controller.initialCameraPosition == .front
             
             self.mainPreviewView = cameraImpl.makeCameraSimplePreviewView(frame: .zero, main: true, roundVideo: true)
             self.additionalPreviewView = cameraImpl.makeCameraSimplePreviewView(frame: .zero, main: false, roundVideo: true)
@@ -2033,16 +2047,24 @@ public class VideoMessageCameraScreen: ViewController {
     }
     
     fileprivate weak var chatNode: ASDisplayNode?
+    // Telepath: the camera a round video starts with, and whether dual camera is offered.
+    fileprivate let initialCameraPosition: Camera.Position
+    fileprivate let enableDualCamera: Bool
     
     public init(
         context: AccountContext,
         updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?,
         allowLiveUpload: Bool,
         viewOnceAvailable: Bool,
+        // Telepath: the camera to start with and whether the other one films too.
+        initialCameraPosition: Camera.Position = .front,
+        enableDualCamera: Bool = true,
         inputPanelFrame: (CGRect, Bool),
         chatNode: ASDisplayNode?,
         completion: @escaping (EnqueueMessage?, Bool?, Int32?, Int32?) -> Void
     ) {
+        self.initialCameraPosition = initialCameraPosition
+        self.enableDualCamera = enableDualCamera
         self.context = context
         self.updatedPresentationData = updatedPresentationData
         self.allowLiveUpload = allowLiveUpload
@@ -2243,7 +2265,8 @@ public class VideoMessageCameraScreen: ViewController {
                     liveUploadData = self.node.liveUploadInterface?.fileUpdated(true) as? LegacyLiveUploadInterfaceResult
                 }
                 let outputDimensions: PixelDimensions
-                let storedFileId = storeUneditedVideoMessage(
+                // Telepath: the stored file's id and the client its container was patched to look recorded by.
+                let storedFile = storeUneditedVideoMessage(
                     path: video.videoPath,
                     hasAdjustments: hasAdjustments,
                     liveUploadId: liveUploadData?.id,
@@ -2258,8 +2281,8 @@ public class VideoMessageCameraScreen: ViewController {
                         return size.int64Value == Int64(data.count)
                     }
                 )
-                if let storedFileId {
-                    resource = LocalFileMediaResource(fileId: storedFileId)
+                if let storedFile {
+                    resource = LocalFileMediaResource(fileId: storedFile.id)
                     outputDimensions = video.dimensions
                 } else {
                     resource = LocalFileVideoMediaResource(randomId: Int64.random(in: Int64.min ... Int64.max), paths: videoPaths, adjustments: resourceAdjustments)
@@ -2287,7 +2310,15 @@ public class VideoMessageCameraScreen: ViewController {
                     context.engine.resources.storeCachedRepresentation(resource: EngineMediaResource(resource), representation: CachedVideoFirstFrameRepresentation(), data: data)
                 }
 
-                let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], immediateThumbnailData: nil, mimeType: "video/mp4", size: nil, attributes: [.FileName(fileName: "video.mp4"), .Video(duration: finalDuration, size: outputDimensions, flags: [.instantRoundVideo], preloadSize: nil, coverTime: nil, videoCodec: nil)], alternativeRepresentations: [])
+                // Telepath: "spoof round video origin" names the file as the spoofed client does only when its container
+                // was patched too (an edited recording is re-exported, unpatched), so the two never disagree.
+                var fileAttributes: [TelegramMediaFileAttribute] = []
+                let containerSpoof = storedFile?.containerSpoof ?? .off
+                if let fileName = containerSpoof == .off ? "video.mp4" : containerSpoof.fileName() {
+                    fileAttributes.append(.FileName(fileName: fileName))
+                }
+                fileAttributes.append(.Video(duration: finalDuration, size: outputDimensions, flags: [.instantRoundVideo], preloadSize: nil, coverTime: nil, videoCodec: nil))
+                let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], immediateThumbnailData: nil, mimeType: "video/mp4", size: nil, attributes: fileAttributes, alternativeRepresentations: [])
                 
                 var attributes: [EngineMessage.Attribute] = []
                 if self.cameraState.isViewOnceEnabled {

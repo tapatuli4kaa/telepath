@@ -78,7 +78,19 @@ final class CameraDeviceContext {
         
         self.output.configureVideoStabilization()
         
-        self.device.resetZoom(neutral: self.exclusive || !self.additional)
+        // Telepath: adding the input resets the frame duration to the format's default; a round video forced to 60
+        // fps needs the rate to stick.
+        if self.isRoundVideo && TelepathFlags.roundVideoForce60FPS {
+            self.device.setFps(TelepathFlags.roundVideoFrameRate)
+        }
+        
+        // Telepath: "force x0.5" starts the rear camera of a round video at its widest lens (the ultra-wide one on
+        // a camera that has it).
+        if self.isRoundVideo && self.exclusive && !self.additional && position == .back && TelepathFlags.roundVideoForce05Zoom {
+            self.device.resetZoom(neutral: false)
+        } else {
+            self.device.resetZoom(neutral: self.exclusive || !self.additional)
+        }
     }
     
     func invalidate(switchAudio: Bool = true) {
@@ -91,6 +103,11 @@ final class CameraDeviceContext {
     
     private func maxDimensions(additional: Bool, preferWide: Bool) -> CMVideoDimensions {
         if self.isRoundVideo && self.exclusive {
+            // Telepath: an hd round video (640 a side) needs more than vga to be cut from, and 60 fps formats are
+            // larger than vga.
+            if TelepathFlags.roundVideoHD || TelepathFlags.roundVideoForce60FPS {
+                return CMVideoDimensions(width: 1280, height: 960)
+            }
             return CMVideoDimensions(width: 640, height: 480)
         } else {
             if additional || preferWide {
@@ -102,6 +119,10 @@ final class CameraDeviceContext {
     }
     
     private func preferredMaxFrameRate(useLower: Bool) -> Double {
+        // Telepath: "force 60 fps" for round videos.
+        if self.isRoundVideo {
+            return TelepathFlags.roundVideoFrameRate
+        }
         if !self.exclusive || self.isRoundVideo || useLower {
             return 30.0
         }

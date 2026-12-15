@@ -131,7 +131,9 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
                     isPremiumDisabled: false,
                     resolveInlineStickers: { fileIds in
                         return context.engine.stickers.resolveInlineStickers(fileIds: fileIds)
-                    }
+                    },
+                    // Telepath: the account's badges, by placement and order, drawn with the current account's context.
+                    telepathBadgesContext: context
                 ))
                 let member: PeerInfoMember = .account(peer: EngineRenderedPeer(peer: peer))
                 items[.accounts]!.append(PeerInfoScreenMemberItem(id: member.id, context: mappedContext, enclosingPeer: nil, member: member, badge: badgeCount > 0 ? "\(compactNumericCountString(Int(badgeCount), decimalSeparator: presentationData.dateTimeFormat.decimalSeparator))" : nil, isAccount: true, action: { action in

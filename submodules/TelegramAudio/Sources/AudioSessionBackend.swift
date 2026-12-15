@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import SwiftSignalKit
 
 // Everything that touches `AVAudioSession` on behalf of the `ManagedAudioSession` implementations.
 // The route and output-mode code is shared by both, so they route identically.
@@ -351,6 +352,73 @@ func applyVoiceChatOutputModeToAudioSession(outputMode: AudioSessionOutputMode) 
     }
 }
 
+// Telepath: the recording microphone picked in telepath's settings. one value for the process, read by
+// `applyAudioSessionOutputMode`, which both session implementations route through, so the stack and the concurrent
+// session apply it alike.
+private let telepathRecordingInputMode = Atomic<AudioRecordingInputMode>(value: .automatic)
+
+// Telepath: the microphone telepath pinned for a recording, unpinned when a session that is not a recording takes the
+// route, so a call or playback does not keep it.
+private let telepathPinnedRecordingInputUid = Atomic<String?>(value: nil)
+
+/// Telepath: drops the preferred input telepath pinned for a recording, when it is still the preferred one.
+private func unpinTelepathRecordingInput() {
+    guard let uid = telepathPinnedRecordingInputUid.swap(nil) else {
+        return
+    }
+    let session = AVAudioSession.sharedInstance()
+    if session.preferredInput?.uid == uid {
+        managedAudioSessionLog("ManagedAudioSession unpinning the picked recording input for a session that does not record")
+        let _ = try? session.setPreferredInput(nil)
+    }
+}
+
+/// Telepath: sets the microphone recordings are pinned to. it takes effect when a recording next takes the session.
+public func setAudioSessionRecordingInputMode(_ mode: AudioRecordingInputMode) {
+    let previous = telepathRecordingInputMode.swap(mode)
+    if previous != .automatic && mode == .automatic {
+        // the microphone pinned for the previous choice would otherwise outlive it.
+        let _ = telepathPinnedRecordingInputUid.swap(nil)
+        let _ = try? AVAudioSession.sharedInstance().setPreferredInput(nil)
+    }
+}
+
+/// Telepath: pins the input `mode` asks for among `routes`. returns whether an input was pinned; with `.automatic`, or
+/// when the input asked for is not connected, nothing is (the system chooses).
+func applyAudioSessionRecordingInputMode(_ mode: AudioRecordingInputMode, routes: [AVAudioSessionPortDescription]) -> Bool {
+    let route: AVAudioSessionPortDescription?
+    switch mode {
+    case .automatic:
+        return false
+    case .builtIn:
+        route = routes.first(where: { $0.portType == .builtInMic })
+    case .external:
+        route = routes.first(where: { $0.portType != .builtInMic })
+    case let .device(uid, name):
+        route = routes.first(where: { $0.uid == uid }) ?? name.flatMap { name in
+            routes.first(where: { $0.portName == name })
+        }
+    }
+    guard let route else {
+        return false
+    }
+    let session = AVAudioSession.sharedInstance()
+    // setPreferredInput can itself post a route change.
+    if session.preferredInput?.uid == route.uid {
+        let _ = telepathPinnedRecordingInputUid.swap(route.uid)
+        return true
+    }
+    do {
+        try session.setPreferredInput(route)
+        let _ = telepathPinnedRecordingInputUid.swap(route.uid)
+        managedAudioSessionLog("ManagedAudioSession pinning the picked recording input -> \(describeAudioPort(route))")
+        return true
+    } catch {
+        managedAudioSessionLog("ManagedAudioSession recording input selection failed: \(error)")
+        return false
+    }
+}
+
 /// Points the active session's output (and, for recording and calls, input) where `outputMode`
 /// asks for `type`.
 func applyAudioSessionOutputMode(_ outputMode: AudioSessionOutputMode, type: ManagedAudioSessionType, isHeadsetPluggedIn: Bool) throws {
@@ -358,6 +426,11 @@ func applyAudioSessionOutputMode(_ outputMode: AudioSessionOutputMode, type: Man
     managedAudioSessionLog("ManagedAudioSession input before setupOutputMode: \(audioInputStateDescription()) headset=\(isHeadsetPluggedIn) options=\(AVAudioSession.sharedInstance().categoryOptions.rawValue)")
     defer {
         managedAudioSessionLog("ManagedAudioSession input after setupOutputMode: \(audioInputStateDescription())")
+    }
+    // Telepath: the microphone picked for recordings applies to recordings only; the routing below then pins what
+    // this type asks for.
+    if !type.isRecord {
+        unpinTelepathRecordingInput()
     }
     var resetToBuiltin = false
     switch outputMode {
@@ -417,6 +490,10 @@ func applyAudioSessionOutputMode(_ outputMode: AudioSessionOutputMode, type: Man
         switch updatedType {
             case .record(false, _, _):
                 try AVAudioSession.sharedInstance().overrideOutputAudioPort(.speaker)
+                // Telepath: the microphone picked in telepath's settings, unless recording follows the system's.
+                if !ManagedAudioSessionImpl.respectsSystemRecordingInput, let routes = AVAudioSession.sharedInstance().availableInputs {
+                    let _ = applyAudioSessionRecordingInputMode(telepathRecordingInputMode.with { $0 }, routes: routes)
+                }
             case .voiceCall, .playWithPossiblePortOverride, .record(true, _, _):
                 try AVAudioSession.sharedInstance().overrideOutputAudioPort(.none)
                 if ManagedAudioSessionImpl.respectsSystemRecordingInput, updatedType.isRecord {
@@ -428,7 +505,12 @@ func applyAudioSessionOutputMode(_ outputMode: AudioSessionOutputMode, type: Man
                     let _ = try? AVAudioSession.sharedInstance().setPreferredInput(nil)
                 } else if let routes = AVAudioSession.sharedInstance().availableInputs {
                     var alreadySet = false
-                    if isHeadsetPluggedIn {
+                    // Telepath: a recording goes through the microphone picked in telepath's settings when it is
+                    // connected.
+                    if updatedType.isRecord {
+                        alreadySet = applyAudioSessionRecordingInputMode(telepathRecordingInputMode.with { $0 }, routes: routes)
+                    }
+                    if !alreadySet && isHeadsetPluggedIn {
                         if case .voiceCall = updatedType, case .custom(.builtin) = outputMode {
                         } else {
                             loop: for route in routes {

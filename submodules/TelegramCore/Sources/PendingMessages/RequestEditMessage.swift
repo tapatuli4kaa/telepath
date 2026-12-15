@@ -51,6 +51,13 @@ func requestEditMessage(accountPeerId: PeerId, postbox: Postbox, network: Networ
 }
 
 private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox, network: Network, stateManager: AccountStateManager, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, mediaReferenceRevalidationContext: MediaReferenceRevalidationContext, messageId: MessageId, text: String, media: RequestEditMessageMedia, entities: TextEntitiesMessageAttribute?, richText: RichTextMessageAttribute?, inlineStickers: [MediaId: Media], webpagePreviewAttribute: WebpagePreviewMessageAttribute?, invertMediaAttribute: InvertMediaMessageAttribute?, disableUrlPreview: Bool, scheduleInfoAttribute: OutgoingScheduleInfoMessageAttribute?, forceReupload: Bool) -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> {
+    // Telepath: "hide link previews" edits without a link preview too.
+    let disableUrlPreview = disableUrlPreview || TelepathFlags.hidePreviewLinks
+    let webpagePreviewAttribute = disableUrlPreview ? nil : webpagePreviewAttribute
+    var media = media
+    if disableUrlPreview, case let .update(reference) = media, reference.media is TelegramMediaWebpage {
+        media = .keep
+    }
     let uploadedMedia: Signal<PendingMessageUploadedContentResult?, NoError>
     switch media {
     case .keep:

@@ -141,7 +141,9 @@ enum SettingsRowBuilder {
                         isPremiumDisabled: false,
                         resolveInlineStickers: { fileIds in
                             return context.engine.stickers.resolveInlineStickers(fileIds: fileIds)
-                        }
+                        },
+                        // Telepath: the account's badges, by placement and order, drawn with the current account's context.
+                        telepathBadgesContext: context
                     ))
                     let member: PeerInfoMember = .account(peer: EngineRenderedPeer(peer: peer))
                     let content = (contents[id] as? ProfileMemberRowContent) ?? ProfileMemberRowContent()

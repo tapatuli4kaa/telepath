@@ -304,12 +304,30 @@ final class AuthorizedApplicationContext {
         }))
 
         let engine = context.engine
+        // Telepath: the notification extension reads hidden notifications and disabled spoilers from the app group.
+        TelepathSharedFlags.configure(rootPath: context.sharedContext.basePath)
         // Telepath: an account whose notifications are switched off (telepath ▸ accounts ▸ notifications) still gets
         // its updates over the connection; they are not shown in the app either.
         let telepathAccountUserId = context.account.peerId.id._internalGetInt64Value()
         self.notificationMessagesDisposable.set((context.account.stateManager.notificationMessages
         |> filter { _ in
             return !TelepathFlags.notificationsDisabledAccounts.contains(telepathAccountUserId)
+        }
+        // Telepath: hidden money notifications (telepath ▸ messages ▸ hide notifications) take received ton out of
+        // the in-app notifications.
+        |> map { messageList -> [([EngineRawMessage], EnginePeerGroupId, Bool, MessageHistoryThreadData?)] in
+            if !TelepathFlags.effectiveHideMoneyNotifications {
+                return messageList
+            }
+            return messageList.compactMap { item -> ([EngineRawMessage], EnginePeerGroupId, Bool, MessageHistoryThreadData?)? in
+                let messages = item.0.filter { message -> Bool in
+                    return !TelepathFlags.isMoneyNotification(media: message.media)
+                }
+                if messages.isEmpty {
+                    return nil
+                }
+                return (messages, item.1, item.2, item.3)
+            }
         }
         |> mapToSignal { messageList in
             return engine.data.get(EngineDataMap(

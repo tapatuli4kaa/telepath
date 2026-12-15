@@ -881,7 +881,7 @@ final class ChatPinnedMessageTitlePanelNode: ChatTitleAccessoryPanelNode {
             mediaUpdated = true
         }
         
-        let hasSpoiler = message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute })
+        let hasSpoiler = !TelepathFlags.disableMediaSpoilers && message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) // Telepath: "disable spoilers for media"
         
         var updateImageSignal: Signal<(TransformImageArguments) -> DrawingContext?, NoError>?
         var updatedFetchMediaSignal: Signal<EngineFetchResourceSourceType, EngineFetchResourceError>?

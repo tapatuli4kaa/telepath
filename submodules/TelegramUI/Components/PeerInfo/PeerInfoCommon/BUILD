@@ -28,6 +28,7 @@ swift_library(
         "//submodules/TelegramPresentationData",
         "//submodules/TelegramStringFormatting",
         "//submodules/UndoUI",
+        "//submodules/TelepathChatExport",
     ],
     visibility = [
         "//visibility:public",

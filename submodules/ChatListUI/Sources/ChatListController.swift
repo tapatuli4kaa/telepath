@@ -860,8 +860,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             self.context.engine.data.get(
                 TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: true)
             ),
-            filterPeersAreMuted
-        ).startStandalone(next: { [weak self] filters, premiumLimits, filterPeersAreMuted in
+            filterPeersAreMuted,
+            telepathAllChatsHaveUnread(context: context, isAllChatsTab: id == nil) // Telepath
+        ).startStandalone(next: { [weak self] filters, premiumLimits, filterPeersAreMuted, telepathHasUnread in
             guard let self else {
                 return
             }
@@ -1124,6 +1125,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                         self.openFilterSettings()
                     })
                 })))
+                // Telepath: "read all" on the all chats tab (telepath ▸ messages ▸ read actions); folder tabs have it
+                // already.
+                if telepathHasUnread {
+                    items.append(telepathReadAllChatsContextItem(context: self.context, title: self.presentationData.strings.ChatList_ReadAll))
+                }
                 
                 if !self.chatListDisplayNode.mainContainerNode.isUnreadOnly {
                     items.append(self.showUnreadContextMenuItem(id: .all))
@@ -6790,9 +6796,10 @@ public func presentChatListTabBarMenu(
             TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId),
             TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false),
             TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: true)
-        )
+        ),
+        telepathAllChatsHaveUnread(context: context, isAllChatsTab: true) // Telepath
     )
-    |> deliverOnMainQueue).startStandalone(next: { presetList, filterItemsAndTotalCount, result in
+    |> deliverOnMainQueue).startStandalone(next: { presetList, filterItemsAndTotalCount, result, telepathHasUnread in
         guard let (presentationData, isFolderOpen) = state() else {
             return
         }
@@ -6819,6 +6826,10 @@ public func presentChatListTabBarMenu(
                 openFilterSettings()
             })
         })))
+        // Telepath: "read all chats" for the whole list, from the chats tab (telepath ▸ messages ▸ read actions).
+        if telepathHasUnread {
+            items.append(telepathReadAllChatsContextItem(context: context, title: TelepathStrings(presentationData.strings).readActionsReadAllChats))
+        }
         
         if isFolderOpen {
             items.append(.separator)

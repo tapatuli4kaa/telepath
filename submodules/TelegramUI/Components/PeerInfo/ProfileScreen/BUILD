@@ -143,6 +143,7 @@ swift_library(
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoChatPaneNode",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoChatListPaneNode",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon",
+        "//submodules/TelepathChatExport",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoData",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes",

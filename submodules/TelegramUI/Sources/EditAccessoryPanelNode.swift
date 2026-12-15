@@ -234,7 +234,7 @@ final class EditAccessoryPanelNode: AccessoryPanelNode {
         }
         self.previousMediaReference = updatedMediaReference
         
-        let hasSpoiler = message?.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) ?? false
+        let hasSpoiler = !TelepathFlags.disableMediaSpoilers && (message?.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) ?? false) // Telepath: "disable spoilers for media"
         
         var isPhoto = false
         var updateImageSignal: Signal<(TransformImageArguments) -> DrawingContext?, NoError>?

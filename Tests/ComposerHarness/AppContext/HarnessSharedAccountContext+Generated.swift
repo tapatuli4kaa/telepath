@@ -162,6 +162,9 @@ extension HarnessSharedAccountContext {
     public func makeChatMessageFeedItem(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData, accountPeer: EnginePeer?, actions: ChatMessageFeedItemActions) -> ListViewItem {
         fatalError("harness: SharedAccountContext.makeChatMessageFeedItem is not provided")
     }
+    public func makeChatMessageShotItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, availableReactions: AvailableReactions?, rank: String?, rankRole: ChatRankInfoScreenRole?, unreadMessageIds: Set<EngineMessage.Id>, hooks: ChatMessageShotItemHooks) -> ListViewItem {
+        fatalError("harness: SharedAccountContext.makeChatMessageShotItem is not provided")
+    }
     public func makeChatMessageDateHeaderItem(context: AccountContext, timestamp: Int32, theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder) -> ListViewItemHeader {
         fatalError("harness: SharedAccountContext.makeChatMessageDateHeaderItem is not provided")
     }

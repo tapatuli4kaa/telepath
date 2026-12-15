@@ -252,7 +252,8 @@ public final class SuggestPostAccessoryPanelNode: AccessoryPanelNode {
                 amountString = formatTonAmountText(price.amount.value, dateTimeFormat: self.dateTimeFormat)
             }
             if let timestamp = postSuggestionState.timestamp {
-                let timeString = humanReadableStringForTimestamp(strings: interfaceState.strings, dateTimeFormat: interfaceState.dateTimeFormat, timestamp: timestamp, alwaysShowTime: true, allowYesterday: false, format: HumanReadableStringFormat(
+                // Telepath: a time someone picked, never with seconds ("seconds in times").
+                let timeString = humanReadableStringForTimestamp(strings: interfaceState.strings, dateTimeFormat: interfaceState.dateTimeFormat, timestamp: timestamp, alwaysShowTime: true, allowYesterday: false, withSeconds: false, format: HumanReadableStringFormat(
                     dateFormatString: { value in
                         return PresentationStrings.FormattedString(string: interfaceState.strings.SuggestPost_SetTimeFormat_Date(value).string, ranges: [])
                     },

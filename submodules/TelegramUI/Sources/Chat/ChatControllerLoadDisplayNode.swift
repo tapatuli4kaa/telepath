@@ -131,6 +131,26 @@ import ComponentDisplayAdapters
 import UIKitRuntimeUtils
 import ChatHistoryListViewBackend
 import PeerInfoCommon
+import MessageShotScreen
+import ImageCompression
+
+// Telepath: "post as channel by default". the peer last chosen in any chat wins over whatever seeded the state, but only
+// where this chat allows posting as it. both places that set `currentSendAsPeerId` (the chat's data and the send-as
+// peer list, which arrives later for a chat opened the first time) call this. `availablePeers` is nil where the chat
+// offers no choice, which also hides the picker.
+private func telepathPreferredSendAsPeerId(_ current: EnginePeer.Id?, availablePeers: [SendAsPeer]?, isPremium: Bool) -> EnginePeer.Id? {
+    guard TelepathFlags.rememberSendAsPeer, let rememberedId = TelepathFlags.defaultSendAsPeerId else {
+        return current
+    }
+    let rememberedPeerId = EnginePeer.Id(rememberedId)
+    guard let peer = availablePeers?.first(where: { $0.peer.id == rememberedPeerId }) else {
+        return current
+    }
+    if peer.isPremiumRequired && !isPremium {
+        return current
+    }
+    return rememberedPeerId
+}
 
 extension ChatControllerImpl {
     func reloadChatLocation(chatLocation: ChatLocation, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, historyNode: ChatHistoryListNodeImpl, apply: @escaping ((ContainedViewLayoutTransition?) -> Void) -> Void) {
@@ -421,7 +441,7 @@ extension ChatControllerImpl {
             presentationInterfaceState = presentationInterfaceState.updatedExplicitelyCanPinMessages(contentData.state.explicitelyCanPinMessages)
             presentationInterfaceState = presentationInterfaceState.updatedHasScheduledMessages(contentData.state.hasScheduledMessages)
             presentationInterfaceState = presentationInterfaceState.updatedAutoremoveTimeout(contentData.state.autoremoveTimeout)
-            presentationInterfaceState = presentationInterfaceState.updatedCurrentSendAsPeerId(contentData.state.currentSendAsPeerId)
+            presentationInterfaceState = presentationInterfaceState.updatedCurrentSendAsPeerId(telepathPreferredSendAsPeerId(contentData.state.currentSendAsPeerId, availablePeers: presentationInterfaceState.sendAsPeers, isPremium: presentationInterfaceState.isPremium)) // Telepath: "post as channel by default".
             presentationInterfaceState = presentationInterfaceState.updatedCopyProtectionEnabled(contentData.state.copyProtectionEnabled)
             presentationInterfaceState = presentationInterfaceState.updatedMyCopyProtectionEnabled(contentData.state.myCopyProtectionEnabled)
             presentationInterfaceState = presentationInterfaceState.updatedHasSearchTags(contentData.state.hasSearchTags)
@@ -853,7 +873,8 @@ extension ChatControllerImpl {
                     allPeers = nil
                 }
                 
-                var currentSendAsPeerId = strongSelf.presentationInterfaceState.currentSendAsPeerId
+                // Telepath: "post as channel by default".
+                var currentSendAsPeerId = telepathPreferredSendAsPeerId(strongSelf.presentationInterfaceState.currentSendAsPeerId, availablePeers: allPeers, isPremium: isPremium)
                 if let peerId = currentSendAsPeerId, let peer = allPeers?.first(where: { $0.peer.id == peerId }) {
                     if !isPremium && peer.isPremiumRequired {
                         currentSendAsPeerId = nil
@@ -2102,12 +2123,13 @@ extension ChatControllerImpl {
                     return
                 }
                 
-                var disableUrlPreview = false
+                // Telepath: "hide link previews".
+                var disableUrlPreview = TelepathFlags.hidePreviewLinks
                 
                 var webpage: TelegramMediaWebpage?
                 var webpagePreviewAttribute: WebpagePreviewMessageAttribute?
                 if let urlPreview = strongSelf.presentationInterfaceState.editingUrlPreview {
-                    if editMessage.disableUrlPreviews.contains(urlPreview.url) {
+                    if TelepathFlags.hidePreviewLinks || editMessage.disableUrlPreviews.contains(urlPreview.url) {
                         disableUrlPreview = true
                     } else {
                         webpage = urlPreview.webPage
@@ -4194,6 +4216,11 @@ extension ChatControllerImpl {
                     return
                 }
                 let _ = self.context.engine.peers.updatePeerSendAsPeer(peerId: peerId, sendAs: peer.id).startStandalone()
+                // Telepath: "post as channel by default" remembers the last choice; choosing the account itself
+                // forgets it.
+                if TelepathFlags.rememberSendAsPeer {
+                    TelepathFlags.defaultSendAsPeerId = peer.id == self.context.account.peerId ? nil : peer.id.toInt64()
+                }
             }, presentToast: { [weak self] peer in
                 if let strongSelf = self {
                     HapticFeedback().impact()
@@ -4848,6 +4875,132 @@ extension ChatControllerImpl {
             // own pieces from where everything is going, on the same transition.
             self.chatDisplayNode.view.layoutIfNeeded()
         }
+        
+        // Telepath: the shot. sends a rendered shot into this chat as a photo, or as a PNG file when a photo's size cap
+        // would squeeze it past legible. it goes through `sendMessages`, so silent posting, send-as, scheduling and
+        // paid messages apply as to any other photo.
+        let telepathSendImageToChat: (UIImage) -> Void = { [weak self] image in
+            guard let self else {
+                return
+            }
+            let context = self.context
+            Queue.concurrentDefaultQueue().async { [weak self] in
+                let pixelSize = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+                let scaledSize = pixelSize.aspectFittedOrSmaller(CGSize(width: 2560.0, height: 2560.0))
+                let targetSize = CGSize(width: max(1.0, floor(scaledSize.width)), height: max(1.0, floor(scaledSize.height)))
+                
+                // A photo is capped on its longest side, and a shot of a long message is nearly all height: past the
+                // point where fitting would cost more than half the width, the shot goes as a file instead.
+                if targetSize.width < pixelSize.width * 0.5 {
+                    guard let file = telepathShotFileMedia(image: image, pixelSize: pixelSize, context: context) else {
+                        return
+                    }
+                    Queue.mainQueue().async {
+                        self?.telepathSendShotMedia(.standalone(media: file), shareSubject: .media(.standalone(media: file), nil))
+                    }
+                    return
+                }
+                guard let scaledImage = generateScaledImage(image: image, size: targetSize, opaque: true, scale: 1.0) else {
+                    return
+                }
+                let randomId = Int64.random(in: Int64.min ... Int64.max)
+                let scratchFile = EngineTempBox.shared.tempFile(fileName: "file")
+                let data = compressImageToJPEG(scaledImage, quality: 0.95, tempFilePath: scratchFile.path)
+                EngineTempBox.shared.dispose(scratchFile)
+                guard let data else {
+                    return
+                }
+                let filePath = NSTemporaryDirectory() + "\(randomId).jpeg"
+                do {
+                    try data.write(to: URL(fileURLWithPath: filePath))
+                } catch {
+                    return
+                }
+                // The dimensions of the bytes, not of the request: the bubble is laid out from them.
+                let encodedSize = (UIImage(data: data)?.size).flatMap { size -> CGSize? in
+                    return size.width >= 1.0 && size.height >= 1.0 ? size : nil
+                } ?? targetSize
+                let resource = LocalFileReferenceMediaResource(localFilePath: filePath, randomId: randomId)
+                // Seeded synchronously: the bubble of the message enqueued below reads the resource at once, and the
+                // asynchronous copy behind a local-file resource would hand it a half-written file.
+                context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data, synchronous: true)
+                let representation = TelegramMediaImageRepresentation(
+                    dimensions: PixelDimensions(encodedSize),
+                    resource: resource,
+                    progressiveSizes: [],
+                    immediateThumbnailData: nil,
+                    hasVideo: false,
+                    isPersonal: false
+                )
+                // A small complete thumbnail in front of it, so the chat list and other previews have something
+                // finished to draw.
+                var representations: [TelegramMediaImageRepresentation] = []
+                if let thumbnail = telepathShotThumbnailRepresentation(image: scaledImage, context: context) {
+                    representations.append(thumbnail)
+                }
+                representations.append(representation)
+                Queue.mainQueue().async {
+                    let media = TelegramMediaImage(
+                        imageId: EngineMedia.Id(namespace: Namespaces.Media.LocalImage, id: randomId),
+                        representations: representations,
+                        immediateThumbnailData: nil,
+                        reference: nil,
+                        partialReference: nil,
+                        flags: []
+                    )
+                    self?.telepathSendShotMedia(.standalone(media: media), shareSubject: .image(representations.map { ImageRepresentationWithReference(representation: $0, reference: .standalone(resource: $0.resource)) }))
+                }
+            }
+        }
+        
+        // Telepath: opens the shot sheet for these messages.
+        interfaceInteraction.telepathShotMessages = { [weak self] messages, expandedAudioTranscriptionMessageIds, unreadMessageIds in
+            // telepath: copy-protected messages are not shot, from the menu or the selection panel alike.
+            guard let self, TelepathFlags.messageShot, !messages.isEmpty, !messages.contains(where: { $0.containsSecretMedia }), !self.presentationInterfaceState.copyProtectionEnabled, !messages.contains(where: { $0.isCopyProtected() }) else {
+                return
+            }
+            let ids = Set(messages.map(\.id))
+            let visibleState = self.telepathShotVisibleMessageState(ids)
+            self.chatDisplayNode.dismissInput()
+            let context = self.context
+            self.push(MessageShotScreen(context: context, messages: messages, expandedAudioTranscriptionMessageIds: expandedAudioTranscriptionMessageIds.union(visibleState.expandedAudioTranscription), unreadMessageIds: unreadMessageIds.union(visibleState.unread), sendToChat: telepathSendImageToChat, openSettings: { [weak self] in
+                self?.push(telepathShotSettingsController(context: context))
+            }))
+        }
+        
+        // Telepath: the shot of the selected messages.
+        interfaceInteraction.telepathShotSelectedMessages = { [weak self] in
+            guard TelepathFlags.messageShot, let self, let selectedIds = self.presentationInterfaceState.interfaceState.selectionState?.selectedIds, !selectedIds.isEmpty else {
+                return
+            }
+            let _ = (self.context.engine.data.get(EngineDataMap(
+                selectedIds.map(TelegramEngine.EngineData.Item.Messages.Message.init)
+            ))
+            |> map { messages -> [EngineMessage] in
+                return messages.values.compactMap { $0 }
+            }
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] messages in
+                guard let self, TelepathFlags.messageShot,
+                      self.presentationInterfaceState.interfaceState.selectionState?.selectedIds == selectedIds,
+                      Set(messages.map { $0.id }) == selectedIds,
+                      !messages.contains(where: { $0._asMessage().containsSecretMedia }) else {
+                    return
+                }
+                self.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState({ $0.withoutSelectionState() }) })
+                self.interfaceInteraction?.telepathShotMessages?(messages.map { $0._asMessage() }, [], [])
+            })
+        }
+        
+        // Telepath: "double-tap to edit messages".
+        self.controllerInteraction?.telepathStartMessageEdit = { [weak self] message in
+            guard let self else {
+                return
+            }
+            if canEditMessage(context: self.context, limitsConfiguration: self.context.currentLimitsConfiguration.with { EngineConfiguration.Limits($0) }, message: message) {
+                self.interfaceInteraction?.setupEditMessage(message.id, { _ in })
+            }
+        }
+        
         self.interfaceInteraction = interfaceInteraction
         
         if let search = self.focusOnSearchAfterAppearance {
@@ -5766,4 +5919,98 @@ extension ChatControllerImpl {
             return nil
         }))
     }
+}
+
+// Telepath: the shot.
+extension ChatControllerImpl {
+    /// What the chat shows of these messages on screen: transcriptions it shows expanded, and messages it draws
+    /// unread (one tick).
+    fileprivate func telepathShotVisibleMessageState(_ ids: Set<EngineMessage.Id>) -> (expandedAudioTranscription: Set<EngineMessage.Id>, unread: Set<EngineMessage.Id>) {
+        var expanded = Set<EngineMessage.Id>()
+        var unread = Set<EngineMessage.Id>()
+        self.chatDisplayNode.historyNode.forEachItemNode { node in
+            guard let itemView = node as? ChatMessageItemView, let item = itemView.item else {
+                return
+            }
+            switch item.content {
+            case let .message(message, read, _, _, _):
+                if !read && ids.contains(message.id) {
+                    unread.insert(message.id)
+                }
+            case let .group(messages):
+                for (message, read, _, _, _) in messages where !read && ids.contains(message.id) {
+                    unread.insert(message.id)
+                }
+            }
+            if let bubbleNode = node as? ChatMessageBubbleItemNode, let messageId = bubbleNode.item?.message.id, ids.contains(messageId), bubbleNode.hasExpandedAudioTranscription() {
+                expanded.insert(messageId)
+            }
+        }
+        return (expanded, unread)
+    }
+    
+    /// Posts a shot. Where the account cannot post (a channel it does not run, a group it is restricted in), the shot
+    /// goes to the chat picker instead of failing silently.
+    fileprivate func telepathSendShotMedia(_ mediaReference: AnyMediaReference, shareSubject: ShareControllerSubject) {
+        guard canSendMessagesToChat(self.presentationInterfaceState) else {
+            let shareController = self.context.sharedContext.makeShareScreen(context: self.context, params: ShareControllerParams(
+                subject: shareSubject,
+                externalShare: true
+            ))
+            self.present(shareController, in: .window(.root))
+            return
+        }
+        let enqueue: [EnqueueMessage] = [.message(
+            text: "",
+            attributes: [],
+            inlineStickers: [:],
+            mediaReference: mediaReference,
+            threadId: self.chatLocation.threadId,
+            replyToMessageId: nil,
+            replyToStoryId: nil,
+            localGroupingKey: nil,
+            correlationId: nil,
+            bubbleUpEmojiOrStickersets: []
+        )]
+        // A paid-message chat confirms the price first, as the composer's own paths do.
+        if self.presentationInterfaceState.sendPaidMessageStars != nil {
+            self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+                self?.sendMessages(enqueue, media: true, postpone: postpone, commit: true)
+            })
+        } else {
+            self.sendMessages(enqueue, media: true, commit: true)
+        }
+    }
+}
+
+/// Telepath: a shot as a lossless PNG document, stored as a local resource. Runs off the main thread; the media box is
+/// still seeded synchronously before anything is enqueued.
+private func telepathShotFileMedia(image: UIImage, pixelSize: CGSize, context: AccountContext) -> TelegramMediaFile? {
+    guard let data = image.pngData() else {
+        return nil
+    }
+    let randomId = Int64.random(in: Int64.min ... Int64.max)
+    let filePath = NSTemporaryDirectory() + "\(randomId).png"
+    do {
+        try data.write(to: URL(fileURLWithPath: filePath))
+    } catch {
+        return nil
+    }
+    let resource = LocalFileReferenceMediaResource(localFilePath: filePath, randomId: randomId)
+    context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data, synchronous: true)
+    return TelegramMediaFile(
+        fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: randomId),
+        partialReference: nil,
+        resource: resource,
+        previewRepresentations: [],
+        videoThumbnails: [],
+        immediateThumbnailData: nil,
+        mimeType: "image/png",
+        size: Int64(data.count),
+        attributes: [
+            .FileName(fileName: "shot.png"),
+            .ImageSize(size: PixelDimensions(pixelSize))
+        ],
+        alternativeRepresentations: []
+    )
 }

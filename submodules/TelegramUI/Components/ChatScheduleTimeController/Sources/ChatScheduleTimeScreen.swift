@@ -535,7 +535,8 @@ private final class ChatScheduleTimeSheetContentComponent: Component {
                 contentHeight += 70.0
             }
             
-            let time = stringForMessageTimestamp(timestamp: Int32(date.timeIntervalSince1970), dateTimeFormat: environment.dateTimeFormat)
+            // Telepath: a picked time, so "seconds in times" does not lengthen it.
+            let time = stringForMessageTimestamp(timestamp: Int32(date.timeIntervalSince1970), dateTimeFormat: environment.dateTimeFormat, withSeconds: false)
             let buttonTitle: String
             switch component.mode {
             case .scheduledMessages:

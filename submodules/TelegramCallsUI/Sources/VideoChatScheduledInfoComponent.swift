@@ -166,7 +166,8 @@ final class VideoChatScheduledInfoComponent: Component {
                 containerSize: CGSize(width: availableSize.width - 16.0 * 2.0, height: 400.0)
             )
             
-            let dateText = humanReadableStringForTimestamp(strings: component.strings, dateTimeFormat: PresentationDateTimeFormat(), timestamp: component.timestamp, alwaysShowTime: true).string
+            // Telepath: a time someone picked, never with seconds ("seconds in times").
+            let dateText = humanReadableStringForTimestamp(strings: component.strings, dateTimeFormat: PresentationDateTimeFormat(), timestamp: component.timestamp, alwaysShowTime: true, withSeconds: false).string
             
             let dateTextSize = self.dateText.update(
                 transition: .immediate,

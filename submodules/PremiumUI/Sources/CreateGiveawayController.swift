@@ -612,7 +612,8 @@ private enum CreateGiveawayEntry: ItemListNodeEntry {
         case let .timeExpiryDate(theme, dateTimeFormat, value, active):
             let text: String
             if let value = value {
-                text = stringForMediumDate(timestamp: value, strings: presentationData.strings, dateTimeFormat: dateTimeFormat)
+                // Telepath: a time someone picked, never with seconds ("seconds in times").
+                text = stringForMediumDate(timestamp: value, strings: presentationData.strings, dateTimeFormat: dateTimeFormat, withSeconds: false)
             } else {
                 text = presentationData.strings.InviteLink_Create_TimeLimitExpiryDateNever
             }

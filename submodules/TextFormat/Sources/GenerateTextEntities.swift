@@ -308,9 +308,14 @@ public func generateTextEntities(_ text: String, enabledTypes: EnabledEntityType
         })
     }
     
+    // Telepath: tp:// links, before the command scan, which would otherwise read "/settings" in one as a bot command.
+    if enabledTypes.contains(.allUrl) || enabledTypes.contains(.internalUrl) {
+        let _ = telepathAddDeepLinkEntities(text, entities: &entities)
+    }
+
     var index = utf16.startIndex
     var currentEntity: (CurrentEntityType, Range<String.UTF16View.Index>)?
-    
+
     var previousScalar: UnicodeScalar?
     while index != utf16.endIndex {
         let c = utf16[index]
@@ -388,7 +393,13 @@ public func generateTextEntities(_ text: String, enabledTypes: EnabledEntityType
 
 public func addLocallyGeneratedEntities(_ text: String, enabledTypes: EnabledEntityTypes, entities: [MessageTextEntity], mediaDuration: Double? = nil) -> [MessageTextEntity]? {
     var resultEntities = entities
-    
+
+    // Telepath: the server marks no tp:// link, so a message shows one as a link only by the client's detection.
+    var telepathChanged = false
+    if enabledTypes.contains(.allUrl) {
+        telepathChanged = telepathAddDeepLinkEntities(text, entities: &resultEntities)
+    }
+
     var hasDigits = false
     var hasColons = false
     
@@ -472,7 +483,8 @@ public func addLocallyGeneratedEntities(_ text: String, enabledTypes: EnabledEnt
         }
     }
     
-    if resultEntities.count != entities.count {
+    // Telepath: a tp:// link can replace the entities it covers one for one, leaving the count unchanged.
+    if resultEntities.count != entities.count || telepathChanged {
         return resultEntities
     } else {
         return nil

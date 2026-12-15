@@ -270,6 +270,8 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
         var canViewReactionList: Bool
         var animationCache: AnimationCache
         var animationRenderer: MultiAnimationRenderer
+        // Telepath: "forward counts", how many times a channel post was forwarded.
+        var forwardCount: Int?
         
         public init(
             context: AccountContext,
@@ -295,7 +297,8 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             hasAutoremove: Bool,
             canViewReactionList: Bool,
             animationCache: AnimationCache,
-            animationRenderer: MultiAnimationRenderer
+            animationRenderer: MultiAnimationRenderer,
+            message: EngineMessage? = nil
         ) {
             self.context = context
             self.presentationData = presentationData
@@ -321,6 +324,13 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             self.canViewReactionList = canViewReactionList
             self.animationCache = animationCache
             self.animationRenderer = animationRenderer
+            // Telepath: "forward counts", next to a channel post's views (`message` is passed by the callers that
+            // show views).
+            if TelepathFlags.showForwardCounts, let message, let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info, (!presentationData.isPreview || impressionCount != nil), let count = message.attributes.lazy.compactMap({ ($0 as? ForwardCountMessageAttribute)?.count }).first, count > 0 {
+                self.forwardCount = count
+            } else {
+                self.forwardCount = nil
+            }
         }
     }
     
@@ -334,6 +344,9 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
     private var clockMinNode: ASImageNode?
     private let dateNode: TextNode
     private var impressionIcon: ASImageNode?
+    // Telepath: "forward counts".
+    private var forwardIcon: ASImageNode?
+    private var forwardCountNode: TextNode?
     private var reactionNodes: [MessageReaction.Reaction: StatusReactionNode] = [:]
     private let reactionButtonsContainer = ReactionButtonsAsyncLayoutContainer()
     private var reactionButtonNode: HighlightTrackingButtonNode?
@@ -403,10 +416,43 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
 
         let makeReplyCountLayout = TextNode.asyncLayout(self.replyCountNode)
         let makeStarsCountLayout = TextNode.asyncLayout(self.starsCountNode)
+        let forwardIcon = self.forwardIcon
+        let makeForwardCountLayout = TextNode.asyncLayout(self.forwardCountNode)
 
         let reactionButtonsContainer = self.reactionButtonsContainer
         
         return { [weak self] arguments in
+            // Telepath: a shot without time and read marks (`telepathHideMessageStatus`). a zero-sized status
+            // collapses the corner for every content node at once; inline reactions the shot asks for keep it.
+            var arguments = arguments
+            if arguments.presentationData.theme.theme.telepathHideMessageStatus {
+                let keepsReactions = arguments.presentationData.theme.theme.telepathShotShowsReactions && !arguments.reactions.isEmpty
+                if !keepsReactions {
+                    return (0.0, { _ in
+                        return (CGSize(), { _ in })
+                    })
+                }
+                arguments.dateText = ""
+                arguments.edited = false
+                arguments.impressionCount = nil
+                arguments.forwardCount = nil
+                arguments.replyCount = 0
+                arguments.starsCount = nil
+                arguments.tonAmount = nil
+                arguments.isPinned = false
+                arguments.messageEffect = nil
+                switch arguments.type {
+                case .BubbleOutgoing:
+                    arguments.type = .BubbleIncoming
+                case .ImageOutgoing:
+                    arguments.type = .ImageIncoming
+                case .FreeOutgoing:
+                    arguments.type = .FreeIncoming
+                case .BubbleIncoming, .ImageIncoming, .FreeIncoming:
+                    break
+                }
+            }
+
             let dateColor: UIColor
             var backgroundImage: UIImage?
             var blurredBackgroundColor: (UIColor, Bool)?
@@ -614,7 +660,8 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                 }
             }
             if let impressionCount = arguments.impressionCount {
-                updatedDateText = compactNumericCountString(impressionCount, decimalSeparator: arguments.presentationData.dateTimeFormat.decimalSeparator) + " " + updatedDateText
+                // Telepath: "exact view counts".
+                updatedDateText = messageCounterString(impressionCount, dateTimeFormat: arguments.presentationData.dateTimeFormat) + " " + updatedDateText
             }
             
             let dateFont = Font.regular(floor(arguments.presentationData.fontSize.baseDisplaySize * 11.0 / 17.0))
@@ -643,6 +690,25 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                 impressionWidth = impressionSize.width + 3.0
             } else {
                 currentImpressionIcon = nil
+            }
+            
+            // Telepath: "forward counts", an arrow and the count before the views.
+            let forwardImage: UIImage? = arguments.forwardCount != nil ? generateTintedImage(image: UIImage(bundleImageName: "Chat/Message/ShareIcon"), color: dateColor) : nil
+            let forwardSize: CGSize
+            let forwardWidth: CGFloat
+            let forwardCountLayout: (TextNodeLayout, () -> TextNode)?
+            if forwardImage != nil, let count = arguments.forwardCount {
+                let iconSide = floorToScreenPixels(dateFont.pointSize * 1.7)
+                forwardSize = CGSize(width: iconSide, height: iconSide)
+                let countText = messageCounterString(count, dateTimeFormat: arguments.presentationData.dateTimeFormat)
+                let layout = makeForwardCountLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: countText, font: dateFont, textColor: dateColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: arguments.constrainedSize, alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+                forwardCountLayout = layout
+                forwardWidth = forwardSize.width + layout.0.size.width + 4.0
+                impressionWidth += forwardWidth
+            } else {
+                forwardSize = .zero
+                forwardCountLayout = nil
+                forwardWidth = 0.0
             }
             
             var repliesIconSize = CGSize()
@@ -1201,8 +1267,38 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                         
                         let _ = dateApply()
                         
+                        // Telepath: "forward counts".
+                        if let forwardImage, let (countLayout, countApply) = forwardCountLayout {
+                            let iconNode = forwardIcon ?? ASImageNode()
+                            if iconNode.supernode == nil {
+                                iconNode.isLayerBacked = true
+                                iconNode.displayWithoutProcessing = true
+                                iconNode.displaysAsynchronously = false
+                                strongSelf.addSubnode(iconNode)
+                                strongSelf.forwardIcon = iconNode
+                            }
+                            iconNode.image = forwardImage
+                            let statusRowY = backgroundInsets.top + 1.0 + offset + verticalInset
+                            let x = leftOffset + leftInset + backgroundInsets.left
+                            let frame = CGRect(x: x, y: statusRowY + floor((date.size.height - forwardSize.height) / 2.0), width: forwardSize.width, height: forwardSize.height)
+                            animation.animator.updateFrame(layer: iconNode.layer, frame: frame, completion: nil)
+                            let countNode = countApply()
+                            if strongSelf.forwardCountNode !== countNode {
+                                strongSelf.forwardCountNode?.removeFromSupernode()
+                                strongSelf.addSubnode(countNode)
+                                strongSelf.forwardCountNode = countNode
+                            }
+                            let countFrame = CGRect(origin: CGPoint(x: x + forwardSize.width, y: statusRowY), size: countLayout.size)
+                            animation.animator.updateFrame(layer: countNode.layer, frame: countFrame, completion: nil)
+                        } else {
+                            strongSelf.forwardIcon?.removeFromSupernode()
+                            strongSelf.forwardIcon = nil
+                            strongSelf.forwardCountNode?.removeFromSupernode()
+                            strongSelf.forwardCountNode = nil
+                        }
+                        
                         if let currentImpressionIcon = currentImpressionIcon {
-                            let impressionIconFrame = CGRect(origin: CGPoint(x: leftOffset + leftInset + backgroundInsets.left, y: backgroundInsets.top + 1.0 + offset + verticalInset + floor((date.size.height - impressionSize.height) / 2.0)), size: impressionSize)
+                            let impressionIconFrame = CGRect(origin: CGPoint(x: leftOffset + leftInset + backgroundInsets.left + forwardWidth, y: backgroundInsets.top + 1.0 + offset + verticalInset + floor((date.size.height - impressionSize.height) / 2.0)), size: impressionSize)
                             currentImpressionIcon.displaysAsynchronously = false
                             if currentImpressionIcon.image !== impressionImage {
                                 currentImpressionIcon.image = impressionImage

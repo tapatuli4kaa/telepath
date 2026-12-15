@@ -272,7 +272,7 @@ public final class ChatMessageAccessibilityData {
                             text.append(item.presentationData.strings.VoiceOver_Chat_Caption(message.text).string)
                         }
                         break loop
-                    } else if let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {
+                    } else if !TelepathFlags.hidePreviewLinks, let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content { // Telepath: "hide link previews".
                         var contentText = item.presentationData.strings.VoiceOver_Chat_PagePreview + ". "
                         if let title = content.title, !title.isEmpty {
                             contentText.append(item.presentationData.strings.VoiceOver_Chat_Title(title).string)

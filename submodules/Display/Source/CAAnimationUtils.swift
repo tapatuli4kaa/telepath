@@ -73,7 +73,8 @@ private func adjustFrameRate(animation: CAAnimation) {
 /// call it where the animation is added right away, never on one handed back to a caller, who may
 /// still make it repeat forever (the loading shimmers do), which would keep the screen at 120 Hz for
 /// as long as it is shown. Fades keep the adaptive range, as above.
-private func pinFrameRateForFiniteAnimation(_ animation: CAAnimation) {
+/// Telepath: internal, not private: ListView adds its own content offset animations directly.
+func pinFrameRateForFiniteAnimation(_ animation: CAAnimation) {
     if #available(iOS 15.0, *) {
         if let animation = animation as? CABasicAnimation, animation.keyPath == "opacity" {
             return

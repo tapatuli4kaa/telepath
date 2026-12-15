@@ -2,6 +2,10 @@
 
 #import <LegacyComponents/TGVideoEditAdjustments.h>
 
+// Telepath: messages ▸ send media in hd lifts a preset the user did not pick for this send (the default and the
+// remembered preference) to at least high. a no-op while the option is off.
+FOUNDATION_EXTERN TGMediaVideoConversionPreset TGMediaVideoPresetForHighQualitySetting(TGMediaVideoConversionPreset preset);
+
 @interface TGMediaVideoFileWatcher : NSObject
 {
     NSURL *_fileURL;

@@ -6,6 +6,8 @@ import SwiftSignalKit
 import TelegramPresentationData
 import ItemListUI
 import AccountContext
+// telepath: messages ▸ exported chats.
+import TelepathChatExport
 
 // telepath: tp://settings links. `tp://settings` opens telepath's settings, `tp://settings/<page>` one of its pages,
 // and `tp://settings/<page>/<row>` the page scrolled to the row, which blinks. a link only navigates: it never changes
@@ -29,6 +31,13 @@ public enum TelepathSettingsDeepLinkPage: String, CaseIterable {
     case settings = "settings"
     case profiles = "profiles"
     case crashLogs = "crash-logs"
+    // telepath: messages ▸ round videos & voice messages.
+    case recording = "recording"
+    // telepath: the other pages of messages: read actions, the context menu, the shot and exported chats.
+    case readActions = "read-actions"
+    case contextMenu = "context-menu"
+    case shot = "shot"
+    case exportedChats = "exported-chats"
 
     /// the pages a user goes through to reach this one, from telepath's settings on, so back leads where it would.
     var parents: [TelepathSettingsDeepLinkPage] {
@@ -43,6 +52,8 @@ public enum TelepathSettingsDeepLinkPage: String, CaseIterable {
             return [.root, .appearance]
         case .profiles, .crashLogs:
             return [.root, .settings]
+        case .recording, .readActions, .contextMenu, .shot, .exportedChats:
+            return [.root, .messages]
         }
     }
 }
@@ -128,6 +139,16 @@ private func telepathSettingsDeepLinkController(context: AccountContext, page: T
         return telepathSettingsProfilesController(context: context)
     case .crashLogs:
         return telepathCrashLogsController(context: context)
+    case .recording:
+        return telepathRecordingSettingsController(context: context, focus: focus)
+    case .readActions:
+        return telepathReadActionsSettingsController(context: context, focus: focus)
+    case .contextMenu:
+        return telepathContextMenuSettingsController(context: context, focus: focus)
+    case .shot:
+        return telepathShotSettingsController(context: context, focus: focus)
+    case .exportedChats:
+        return telepathExportedChatsController(context: context)
     }
 }
 

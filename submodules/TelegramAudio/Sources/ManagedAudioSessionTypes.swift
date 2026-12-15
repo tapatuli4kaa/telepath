@@ -89,3 +89,16 @@ public enum AudioSessionOutputMode: Equatable {
         }
     }
 }
+
+// Telepath: the microphone a recording (voice message, round video) is pinned to, picked in telepath's settings
+// (`MediaInputSettings.recordingInput`) and applied by both session implementations (`applyAudioSessionOutputMode`).
+public enum AudioRecordingInputMode: Equatable {
+    /// the system's choice.
+    case automatic
+    /// the device's own microphone.
+    case builtIn
+    /// any input that is not the device's own (a headset, a bluetooth or usb microphone).
+    case external
+    /// one input by its uid, or by its name when the uid changed; the system's choice while it is not connected.
+    case device(uid: String, name: String?)
+}

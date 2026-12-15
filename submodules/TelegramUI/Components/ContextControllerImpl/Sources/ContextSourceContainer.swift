@@ -384,6 +384,9 @@ final class ContextSourceContainer: ASDisplayNode {
     private var presentationData: PresentationData?
     private var validLayout: ContainerViewLayout?
     private var panState: PanState?
+    // Telepath: switching sources by a swipe follows the finger frame by frame (promotion ran it at 60 hz); held through
+    // the swipe and the spring that settles it.
+    private let panRefreshLease = ProMotionRefreshRateLease()
     
     let ready = Promise<Bool>()
     
@@ -460,6 +463,10 @@ final class ContextSourceContainer: ASDisplayNode {
     @objc private func panGesture(_ recognizer: InteractiveTransitionGestureRecognizer) {
         switch recognizer.state {
         case .began, .changed:
+            // Telepath: the full rate from the swipe's start.
+            if case .began = recognizer.state {
+                self.panRefreshLease.begin(in: self.view, gesture: recognizer)
+            }
             if let validLayout = self.validLayout {
                 var translationX = recognizer.translation(in: self.view).x
                 if self.activeIndex == 0 && translationX > 0.0 {
@@ -472,6 +479,8 @@ final class ContextSourceContainer: ASDisplayNode {
                 self.update(transition: .immediate)
             }
         case .cancelled, .ended:
+            // Telepath: and through the settling spring.
+            self.panRefreshLease.hold(in: self.view, for: 0.45)
             if let panState = self.panState {
                 self.panState = nil
                 

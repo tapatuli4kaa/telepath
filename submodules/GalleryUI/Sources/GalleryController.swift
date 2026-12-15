@@ -359,7 +359,9 @@ public func galleryItemForEntry(
                 present: present
             )
         }
-    } else if let file = media as? TelegramMediaFile {
+    } else if let originalFile = media as? TelegramMediaFile {
+        // Telepath: a downloaded video sent as a file plays here as a video (messages ▸ video files in gallery).
+        let file = galleryPlayableVideoDocument(originalFile, context: context) ?? originalFile
         if file.isVideo {
             let content: UniversalVideoContent
             let captureProtected = message.isCopyProtected() || message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout || message.paidContent != nil || peerIsCopyProtected

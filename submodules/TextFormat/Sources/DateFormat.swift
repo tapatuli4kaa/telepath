@@ -54,7 +54,9 @@ public func stringForEntityFormattedDate(timestamp: Int32, format: MessageTextEn
             let timeString: String
             switch timeFormat {
             case .short:
-                timeString = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)
+                // Telepath: the sender chose the short form for this date entity; it is message content, not a time the
+                // app shows, so "seconds in times" does not lengthen it.
+                timeString = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: false)
             case .long:
                 timeString = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: true)
             }
@@ -87,6 +89,46 @@ private func stringForDayOfWeek(strings: PresentationStrings, day: Int32, short:
     default:
         return ""
     }
+}
+
+// Telepath: "seconds in times" (Settings ▸ telepath ▸ Messages): the one decision whether a time of day the app shows
+// carries its seconds. every formatter here and in TelegramStringFormatting that turns a timestamp into a time of day
+// takes it as the default of its `withSeconds:` parameter, so a call site follows the setting without being told. pass
+// `withSeconds: false` only for a time the user picks or configures (a picker, a schedule, business hours), whose
+// seconds are always :00. the bare `timestampsShowSeconds` is the `.other` place.
+public var timestampsShowSeconds: Bool {
+    return showsTimestampSeconds(in: .other)
+}
+
+/// Telepath: the places "seconds in times" can be switched on and off for separately.
+public enum TimestampSecondsPlace {
+    /// the time in a message bubble's status corner.
+    case bubbles
+    /// the time on a chat list (and shared media / call list) row.
+    case chatList
+    /// a user's last seen: also makes it the exact time instead of "just now" / "N minutes ago".
+    case lastSeen
+    /// every other time of something that happened: message info, read and reaction times, logs.
+    case other
+}
+
+public func showsTimestampSeconds(in place: TimestampSecondsPlace) -> Bool {
+    switch place {
+    case .bubbles:
+        return TelepathFlags.showsSeconds(in: .bubbles)
+    case .chatList:
+        return TelepathFlags.showsSeconds(in: .chatList)
+    case .lastSeen:
+        return TelepathFlags.showsSeconds(in: .lastSeen)
+    case .other:
+        return TelepathFlags.showsSeconds(in: .other)
+    }
+}
+
+/// Telepath: the `seconds:` to hand `stringForShortTimestamp(hours:minutes:seconds:)` for a time read from a
+/// timestamp's `tm`: the component itself while seconds are on for `place`, nil otherwise.
+public func shownTimestampSeconds(_ seconds: Int32, in place: TimestampSecondsPlace = .other) -> Int32? {
+    return showsTimestampSeconds(in: place) ? seconds : nil
 }
 
 public func stringForShortTimestamp(hours: Int32, minutes: Int32, seconds: Int32? = nil, dateTimeFormat: PresentationDateTimeFormat, formatAsPlainText: Bool = false) -> String {
@@ -131,7 +173,8 @@ public func stringForShortTimestamp(hours: Int32, minutes: Int32, seconds: Int32
     }
 }
 
-public func stringForMessageTimestamp(timestamp: Int32, dateTimeFormat: PresentationDateTimeFormat, withSeconds: Bool = false, local: Bool = true) -> String {
+// Telepath: `withSeconds` follows "seconds in times" (`timestampsShowSeconds`) by default.
+public func stringForMessageTimestamp(timestamp: Int32, dateTimeFormat: PresentationDateTimeFormat, withSeconds: Bool = timestampsShowSeconds, local: Bool = true) -> String {
     var t = Int(timestamp)
     var timeinfo = tm()
     if local {

@@ -557,7 +557,7 @@ struct UrlPreviewState {
 }
 
 func urlPreviewStateForInputText(_ inputText: NSAttributedString?, context: AccountContext, currentQuery: UrlPreviewState?, forPeerId: EnginePeer.Id?) -> (UrlPreviewState?, Signal<(TelegramMediaWebpage?) -> (TelegramMediaWebpage, String)?, NoError>)? {
-    guard let _ = inputText else {
+    guard !TelepathFlags.hidePreviewLinks, let _ = inputText else { // Telepath: "hide link previews" builds no preview.
         if currentQuery != nil {
             return (nil, .single({ _ in return nil }))
         } else {

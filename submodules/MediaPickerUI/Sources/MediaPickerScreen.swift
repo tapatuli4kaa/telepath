@@ -3144,7 +3144,8 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
         }
         self.interaction?.displayLivePhotoIcon = displayLivePhotoIcon
         
-        let highQualityPhoto = UserDefaults.standard.bool(forKey: "TG_photoHighQuality_v0")
+        // Telepath: messages ▸ send media in hd starts the send in hd, as the picker's own quality switch does.
+        let highQualityPhoto = TelepathFlags.sendMediaInHighQuality || UserDefaults.standard.bool(forKey: "TG_photoHighQuality_v0")
         if highQualityPhoto {
             self.interaction?.editingState.setHighQualityPhoto(highQualityPhoto)
         }
@@ -4044,6 +4045,19 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                             }
                             self?.controllerNode.send(asFile: false, silently: false, scheduleTime: nil, animated: true, parameters: nil, completion: {})
                         })))
+                        // Telepath: messages ▸ send media in hd starts every send in hd; this sends this one in sd.
+                        if TelepathFlags.sendMediaInHighQuality {
+                            items.append(.action(ContextMenuActionItem(text: TelepathStrings(strings).mediaPickerSendInSD, icon: { theme in
+                                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/QualitySd"), color: theme.contextMenu.primaryColor)
+                            }, action: { [weak self] _, f in
+                                f(.default)
+
+                                if let editingContext = self?.interaction?.editingState {
+                                    editingContext.setHighQualityPhoto(false)
+                                }
+                                self?.controllerNode.send(asFile: false, silently: false, scheduleTime: nil, animated: true, parameters: nil, completion: {})
+                            })))
+                        }
                     }
                     if selectionCount > 1, price == nil {
                         items.append(.action(ContextMenuActionItem(text: strings.Attachment_SendWithoutGrouping, icon: { theme in

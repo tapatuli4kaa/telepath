@@ -12,7 +12,11 @@ import LottieBinding
 import GZip
 import AppBundle
 
-let videoMessageDimensions = PixelDimensions(width: 400, height: 400)
+// Telepath: "round video in hd" records at 640 a side (`TelepathFlags.roundVideoSide`). computed, not stored, so a
+// change of the switch takes effect at the next recording.
+var videoMessageDimensions: PixelDimensions {
+    return PixelDimensions(width: TelepathFlags.roundVideoSide, height: TelepathFlags.roundVideoSide)
+}
 
 func allocateOutputBufferPool(with inputFormatDescription: CMFormatDescription, outputRetainedBufferCountHint: Int) -> (
     outputBufferPool: CVPixelBufferPool?,

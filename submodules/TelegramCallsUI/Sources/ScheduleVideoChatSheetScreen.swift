@@ -204,7 +204,8 @@ private final class ScheduleVideoChatSheetContentComponent: Component {
             let calendar = Calendar(identifier: .gregorian)
             let currentTimestamp = Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970)
             let timestamp = Int32(date.timeIntervalSince1970)
-            let time = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: PresentationDateTimeFormat())
+            // Telepath: a time someone picked, never with seconds ("seconds in times").
+            let time = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: PresentationDateTimeFormat(), withSeconds: false)
             let buttonTitle: String
             if calendar.isDateInToday(date) {
                 buttonTitle = environment.strings.ScheduleVoiceChat_ScheduleToday(time).string

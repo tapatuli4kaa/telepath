@@ -83,6 +83,7 @@ import MessageWidget
 import ChatCompanion
 import CompanionSettingsScreen
 import TabBarLayout
+import TelepathChatExport
 
 final class VideoNavigationControllerDropContentItem: NavigationControllerDropContentItem {
     let itemNode: OverlayMediaItemNode
@@ -278,6 +279,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     // wallpaper is moved.
     private var snowfallNode: TelepathChatSnowfallNode?
     private var snowfallDisposable: Disposable?
+    // Telepath: "edit text when forwarding": the edited forward's plan, for the synchronous send.
+    let telepathForwardTextEditSource = TelepathForwardTextEditSource()
+    // Telepath: chat export: the running export's panel at the top of the chat.
+    private var telepathChatExportActive: Bool = false
+    private var telepathChatExportPanelNode: TelepathChatExportPanelNode?
+    private var telepathChatExportDisposable: Disposable?
     private var visibleAreaInset = UIEdgeInsets()
     private var loadingNodeInsets = UIEdgeInsets()
     private var currentListViewLayout: (size: CGSize, insets: UIEdgeInsets, scrollIndicatorInsets: UIEdgeInsets)?
@@ -1171,6 +1178,22 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             self?.updateSnowfall(enabled: enabled)
         })
         
+        // Telepath: chat export: the panel shows while this chat is being exported.
+        if let exportPeerId = self.chatLocation.peerId {
+            self.telepathChatExportDisposable = (TelepathChatExportManager.shared.state(context: context, peerId: exportPeerId)
+            |> map { $0 != nil }
+            |> distinctUntilChanged
+            |> deliverOnMainQueue).startStrict(next: { [weak self] active in
+                guard let self else {
+                    return
+                }
+                if self.telepathChatExportActive != active {
+                    self.telepathChatExportActive = active
+                    self.requestLayout(.animated(duration: 0.3, curve: .spring))
+                }
+            })
+        }
+        
         self.contentContainerNode.contentNode.addSubnode(self.floatingTopicsPanelContainer)
         
         if let navigationBar = self.navigationBar {
@@ -1278,7 +1301,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                         }
                         if let _ = self.chatPresentationInterfaceState.sendPaidMessageStars {
                             var count: Int32
-                            if let forwardedCount = self.chatPresentationInterfaceState.interfaceState.forwardMessageIds?.count, forwardedCount > 0 {
+                            if self.chatPresentationInterfaceState.interfaceState.forwardOptionsState?.telepathEditsText(forwardMessageIds: self.chatPresentationInterfaceState.interfaceState.forwardMessageIds) != nil, let forwardedCount = self.chatPresentationInterfaceState.interfaceState.forwardMessageIds?.count {
+                                // Telepath: an edited forward: the composer's text takes the edited message's place.
+                                count = Int32(forwardedCount)
+                            } else if let forwardedCount = self.chatPresentationInterfaceState.interfaceState.forwardMessageIds?.count, forwardedCount > 0 {
                                 count = Int32(forwardedCount)
                                 if !self.chatPresentationInterfaceState.interfaceState.effectiveInputState.isEmpty {
                                     count += 1
@@ -1350,6 +1376,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     
     deinit {
         self.snowfallDisposable?.dispose()
+        self.telepathChatExportDisposable?.dispose()
         self.companionSettingsDisposable?.dispose()
         self.interactiveEmojisDisposable?.dispose()
         self.openStickersDisposable?.dispose()
@@ -2039,6 +2066,27 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             )
         } else {
             self.currentTitleAccessoryPanelNode = nil
+        }
+        
+        // Telepath: chat export's progress.
+        if self.telepathChatExportActive, let peerId = self.chatPresentationInterfaceState.chatLocation.peerId {
+            let panelNode: TelepathChatExportPanelNode
+            if let current = self.telepathChatExportPanelNode {
+                panelNode = current
+            } else {
+                panelNode = TelepathChatExportPanelNode(context: self.context, peerId: peerId)
+                self.telepathChatExportPanelNode = panelNode
+            }
+            headerPanels.append(HeaderPanelContainerComponent.Panel(
+                key: "telepathChatExport",
+                orderIndex: 3,
+                component: AnyComponent(LegacyChatHeaderPanelComponent(
+                    panelNode: panelNode,
+                    interfaceState: self.chatPresentationInterfaceState
+                )))
+            )
+        } else {
+            self.telepathChatExportPanelNode = nil
         }
         
         var displayFeePanel: (value: Int64, peer: EnginePeer)?
@@ -4235,6 +4283,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     
     func updateChatPresentationInterfaceState(_ chatPresentationInterfaceState: ChatPresentationInterfaceState, transition: ContainedViewLayoutTransition, interactive: Bool, forceLayout: Bool, completion: @escaping (ContainedViewLayoutTransition) -> Void) {
         self.selectedMessages = chatPresentationInterfaceState.interfaceState.selectionState?.selectedIds
+        // Telepath: keeps an edited forward's plan loaded for the send.
+        self.telepathForwardTextEditSource.update(context: self.context, messageId: chatPresentationInterfaceState.interfaceState.forwardOptionsState?.telepathEditsText(forwardMessageIds: chatPresentationInterfaceState.interfaceState.forwardMessageIds), forwardMessageIds: chatPresentationInterfaceState.interfaceState.forwardMessageIds, destinationPeerId: chatPresentationInterfaceState.chatLocation.peerId)
         
         var textStateUpdated = false
         if let textInputPanelNode = self.textInputPanelNode {
@@ -5616,6 +5666,30 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 return
             }
             
+            // Telepath: "edit text when forwarding": the composer's text replaces the edited message's forward and goes
+            // out as a new message with its media, so it is never also sent as a comment.
+            var telepathEditedForward: TelepathForwardTextEditPlan?
+            if let editedMessageId = effectivePresentationInterfaceState.interfaceState.forwardOptionsState?.telepathEditsText(forwardMessageIds: effectivePresentationInterfaceState.interfaceState.forwardMessageIds) {
+                // still loading after the chat was reopened with this forward, or the message is gone: nothing to send.
+                guard let plan = self.telepathForwardTextEditSource.plan, plan.content.messageId == editedMessageId, plan.forwardMessageIds == (effectivePresentationInterfaceState.interfaceState.forwardMessageIds ?? []).sorted() else {
+                    textInputPanelNode.layer.addShakeAnimation()
+                    return
+                }
+                // a text message whose text was erased has nothing left to send.
+                let composedState = effectivePresentationInterfaceState.interfaceState.composeInputState
+                if plan.content.mediaReference == nil && (composedState.content.isEmpty || composedState.inputText.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                    textInputPanelNode.layer.addShakeAnimation()
+                    return
+                }
+                // the text becomes a photo's, video's or file's caption: one over the caption limit would fail on the
+                // server, so it is not sent (counted as the composer counts an edited caption).
+                if plan.content.mediaReference != nil && composedState.inputText.string.count > Int(self.context.userLimits.maxCaptionLength) {
+                    textInputPanelNode.layer.addShakeAnimation()
+                    return
+                }
+                telepathEditedForward = plan
+            }
+            
             var messages: [EnqueueMessage] = []
             
             let effectiveInputText: NSAttributedString
@@ -5806,7 +5880,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             
             let trimmedInputText = effectiveInputText.string.trimmingCharacters(in: .whitespacesAndNewlines)
             let peerId = effectivePresentationInterfaceState.chatLocation.peerId
-            if peerId?.namespace != Namespaces.Peer.SecretChat, let interactiveEmojis = self.interactiveEmojis, interactiveEmojis.emojis.contains(trimmedInputText), effectiveInputText.attribute(ChatTextInputAttributes.customEmoji, at: 0, effectiveRange: nil) == nil {
+            // Telepath: an edited forward is never sent as a dice.
+            if telepathEditedForward == nil, peerId?.namespace != Namespaces.Peer.SecretChat, let interactiveEmojis = self.interactiveEmojis, interactiveEmojis.emojis.contains(trimmedInputText), effectiveInputText.attribute(ChatTextInputAttributes.customEmoji, at: 0, effectiveRange: nil) == nil {
                 messages.append(.message(text: "", attributes: [], inlineStickers: [:], mediaReference: AnyMediaReference.standalone(media: TelegramMediaDice(emoji: trimmedInputText)), threadId: self.chatLocation.threadId, replyToMessageId: self.chatPresentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
             } else {
                 
@@ -5832,6 +5907,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                             }
                         }
                     }
+                }
+                
+                // Telepath: the original photo, video or file carries the edited text as its caption (in place of a link
+                // preview, which a caption cannot have; the preview of a text message is the composer's own).
+                if let telepathEditedForward, let editedMediaReference = telepathEditedForward.content.mediaReference {
+                    mediaReference = editedMediaReference
                 }
                 
                 if sendAsRichMessage {
@@ -5945,8 +6026,44 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 }
             }
             
+            // Telepath: the edited forward's media message keeps the original's caption position and spoiler, and drops a
+            // preview attribute for a link typed into the caption (a caption has no preview).
+            if let telepathEditedForward, telepathEditedForward.content.mediaReference != nil, let index = messages.firstIndex(where: { message in
+                if case let .message(_, _, _, mediaReference, _, _, _, _, _, _) = message {
+                    return mediaReference != nil
+                }
+                return false
+            }) {
+                messages[index] = messages[index].withUpdatedAttributes { attributes in
+                    return attributes.filter { !($0 is WebpagePreviewMessageAttribute) } + telepathEditedForward.content.attributes
+                }
+            }
+            
             if !messages.isEmpty || postEmptyMessages || self.chatPresentationInterfaceState.interfaceState.forwardMessageIds != nil {
-                if let forwardMessageIds = self.chatPresentationInterfaceState.interfaceState.forwardMessageIds {
+                if let forwardMessageIds = self.chatPresentationInterfaceState.interfaceState.forwardMessageIds, let telepathEditedForward {
+                    // Telepath: the other messages are forwarded without their sender, in their own order around the
+                    // edited one; the rest of its album is re-sent with it as one group, so the album stays whole.
+                    let attributes: [MessageAttribute] = [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)]
+                    var replyThreadId: Int64?
+                    if case let .replyThread(replyThreadMessage) = self.chatPresentationInterfaceState.chatLocation {
+                        replyThreadId = replyThreadMessage.threadId
+                    }
+                    let editedMessages = messages
+                    let albumGroupingKey: Int64? = telepathEditedForward.albumCopies.isEmpty ? nil : Int64.random(in: Int64.min ... Int64.max)
+                    var orderedMessages: [EnqueueMessage] = []
+                    for id in forwardMessageIds.sorted() {
+                        if id == telepathEditedForward.content.messageId {
+                            for message in editedMessages {
+                                orderedMessages.append(albumGroupingKey == nil ? message : message.withUpdatedGroupingKey({ _ in albumGroupingKey }))
+                            }
+                        } else if let copy = telepathEditedForward.albumCopies.first(where: { $0.messageId == id }) {
+                            orderedMessages.append(.message(text: copy.text, attributes: copy.attributes, inlineStickers: [:], mediaReference: copy.mediaReference, threadId: self.chatLocation.threadId, replyToMessageId: self.chatPresentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: albumGroupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: []))
+                        } else {
+                            orderedMessages.append(.forward(source: id, threadId: replyThreadId, grouping: .auto, attributes: attributes, correlationId: nil))
+                        }
+                    }
+                    messages = orderedMessages
+                } else if let forwardMessageIds = self.chatPresentationInterfaceState.interfaceState.forwardMessageIds {
                     var attributes: [MessageAttribute] = []
                     attributes.append(ForwardOptionsMessageAttribute(hideNames: self.chatPresentationInterfaceState.interfaceState.forwardOptionsState?.hideNames == true, hideCaptions: self.chatPresentationInterfaceState.interfaceState.forwardOptionsState?.hideCaptions == true))
 

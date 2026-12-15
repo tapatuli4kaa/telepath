@@ -445,7 +445,8 @@ public struct InstantPageV2MediaImageItem {
         self.media = media
         self.webPage = webPage
         self.attributes = attributes
-        self.spoiler = spoiler
+        // Telepath: "disable spoilers for media" applies to rich messages too.
+        self.spoiler = spoiler && !TelepathFlags.disableMediaSpoilers
         self.fit = fit
         self.collageCentering = collageCentering
     }
@@ -511,7 +512,8 @@ public struct InstantPageV2MediaVideoItem {
         self.media = media
         self.webPage = webPage
         self.attributes = attributes
-        self.spoiler = spoiler
+        // Telepath: "disable spoilers for media" applies to rich messages too.
+        self.spoiler = spoiler && !TelepathFlags.disableMediaSpoilers
         self.fit = fit
         self.collageCentering = collageCentering
     }

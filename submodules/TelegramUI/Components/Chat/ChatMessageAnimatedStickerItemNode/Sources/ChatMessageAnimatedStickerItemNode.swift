@@ -1003,6 +1003,14 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
             if item.bubbleStyle.isBubbleless, chatMessageBubblelessPrivateChatHasAvatar(style: item.bubbleStyle, isPreview: item.presentationData.isPreview, chatPeer: item.message.peers[item.message.id.peerId].flatMap({ EnginePeer($0) })) {
                 hasAvatar = true
             }
+            // Telepath: a shot puts the sender's avatar on every incoming message (`telepathForceMessageAuthorInfo`), so
+            // the gutter is reserved here too, and a shot without userpics drops it.
+            if item.presentationData.theme.theme.telepathForceMessageAuthorInfo && incoming && item.message.author != nil {
+                hasAvatar = true
+            }
+            if item.message.attributes.contains(where: { $0 is TelepathShotHideAvatarMessageAttribute }) {
+                hasAvatar = false
+            }
             
             // Without bubbles an incoming sticker lines up with the text column (less the image's transparent inset).
             let isBubbleless = item.bubbleStyle.isBubbleless
@@ -1212,8 +1220,10 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
             // profiles, never in a secret chat) with the header text messages have: the name, just the time and a post's
             // views; who signed a post is in its context menu.
             var bubblelessHeader: (size: CGSize, nameHeight: CGFloat, apply: () -> ChatMessageBubblelessHeaderNode)?
-            if isBubbleless && chatMessageBubblelessHeadsRow(isMergedWithPrevious: mergedTop.merged, isChannelPostWithoutProfiles: chatMessageBubblelessIsChannelPostWithoutProfiles(chatPeer: item.message.peers[item.message.id.peerId].flatMap({ EnginePeer($0) })), chatPeerId: item.message.id.peerId), let author = item.message.author ?? item.message.peers[item.message.id.peerId] {
-                let headerDateText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(item.message), dateTimeFormat: item.presentationData.dateTimeFormat, nameDisplayOrder: item.presentationData.nameDisplayOrder, strings: item.presentationData.strings, format: .regular, associatedData: item.associatedData, ignoreAuthor: true)
+            // Telepath: a shot without names hides this header as well.
+            if isBubbleless && !item.presentationData.theme.theme.telepathShotHidesAuthorNames && chatMessageBubblelessHeadsRow(isMergedWithPrevious: mergedTop.merged, isChannelPostWithoutProfiles: chatMessageBubblelessIsChannelPostWithoutProfiles(chatPeer: item.message.peers[item.message.id.peerId].flatMap({ EnginePeer($0) })), chatPeerId: item.message.id.peerId), let author = item.message.author ?? item.message.peers[item.message.id.peerId] {
+                // Telepath: a shot without time empties the header's time too.
+                let headerDateText = item.presentationData.theme.theme.telepathHideMessageStatus ? "" : stringForMessageTimestampStatus(context: item.context, message: EngineMessage(item.message), dateTimeFormat: item.presentationData.dateTimeFormat, nameDisplayOrder: item.presentationData.nameDisplayOrder, strings: item.presentationData.strings, format: .regular, associatedData: item.associatedData, ignoreAuthor: true)
                 let column = chatMessageBubblelessColumn(baseWidth: params.width - params.leftInset - params.rightInset, leftInset: params.leftInset, hasAvatarColumn: hasAvatar, inSelection: false, deliveryFailedInset: 0.0, hasSideButtons: false, widthFill: layoutConstants.bubble.maximumWidthFill)
                 bubblelessHeader = (bubblelessHeaderLayout ?? ChatMessageBubblelessHeaderNode.asyncLayout(nil))(item, EnginePeer(author), headerDateText, (item.message.attributes.first(where: { $0 is ViewCountMessageAttribute }) as? ViewCountMessageAttribute)?.count, column.width)
             }
@@ -2927,7 +2937,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
                             switch currentSwipeAction {
                             case .none:
                                 break
-                            case .reply:
+                            case .reply, .removeFromShot: // Telepath: the shot sheet's swipe goes through setupReply too.
                                 item.controllerInteraction.setupReply(item.message.id)
                             }
                         }

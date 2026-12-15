@@ -1590,6 +1590,24 @@ public final class PresentationTheme: Equatable {
     public let chart: PresentationThemeChart
     public let preview: Bool
     public var forceSync: Bool = false
+    // Telepath: the shot (a picture of messages). these ride on a private copy of the theme, the one value the shot's
+    // preview items take end to end, and are never set on the app's own theme.
+    /// No time and read marks on the bubbles.
+    public var telepathHideMessageStatus: Bool = false
+    /// The bubble is drawn for a shot: no translate button, no play button over a looping video, no GIF label.
+    public var telepathIsMessageShot: Bool = false
+    /// The sender's avatar and name on every incoming bubble, also where the chat leaves them out (a one-to-one
+    /// chat, a channel post signed by the channel): a shot leaves the app it was taken in.
+    public var telepathForceMessageAuthorInfo: Bool = false
+    /// The shot's options (`TelepathShotSettings`): a preview draws none of a message's extras, so a shot that asks
+    /// for one lifts the preview's rule for it here.
+    public var telepathShotHidesAuthorNames: Bool = false
+    public var telepathShotShowsViews: Bool = false
+    public var telepathShotShowsReactions: Bool = false
+    public var telepathShotShowsButtons: Bool = false
+    public var telepathShotShowsComments: Bool = false
+    /// Bought paid media is drawn as itself rather than covered; media that was not bought keeps its cover.
+    public var telepathShotRevealsSpoilers: Bool = false
     public var starGift: StarGift?
     
     public let resourceCache: PresentationsResourceCache = PresentationsResourceCache()

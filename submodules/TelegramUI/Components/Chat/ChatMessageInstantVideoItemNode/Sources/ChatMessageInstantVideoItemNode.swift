@@ -334,6 +334,14 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
             if item.bubbleStyle.isBubbleless, chatMessageBubblelessPrivateChatHasAvatar(style: item.bubbleStyle, isPreview: item.presentationData.isPreview, chatPeer: item.message.peers[item.message.id.peerId].flatMap({ EnginePeer($0) })) {
                 hasAvatar = true
             }
+            // Telepath: a shot puts the sender's avatar on every incoming message (`telepathForceMessageAuthorInfo`), so
+            // the gutter is reserved here too, and a shot without userpics drops it.
+            if item.presentationData.theme.theme.telepathForceMessageAuthorInfo && incoming && item.message.author != nil {
+                hasAvatar = true
+            }
+            if item.message.attributes.contains(where: { $0 is TelepathShotHideAvatarMessageAttribute }) {
+                hasAvatar = false
+            }
             
             if hasAvatar {
                 avatarInset = layoutConstants.avatarInset
@@ -1182,7 +1190,7 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
                             switch currentSwipeAction {
                             case .none:
                                 break
-                            case .reply:
+                            case .reply, .removeFromShot: // Telepath: the shot sheet's swipe goes through setupReply too.
                                 item.controllerInteraction.setupReply(item.message.id)
                             }
                         }

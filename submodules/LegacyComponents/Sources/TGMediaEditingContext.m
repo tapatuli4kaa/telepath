@@ -229,6 +229,10 @@
         _cropPipe = [[SPipe alloc] init];
         _captionAbovePipe = [[SPipe alloc] init];
         _highQualityPhotoPipe = [[SPipe alloc] init];
+        // Telepath: messages ▸ send media in hd is where a send starts, not a lock: the quality button still switches
+        // this one send to sd. unset means off.
+        NSNumber *telepathSendInHd = [[NSUserDefaults standardUserDefaults] objectForKey:@"telepath.flags.sendMediaInHighQuality"];
+        _highQualityPhoto = telepathSendInHd != nil && telepathSendInHd.boolValue;
         _livePhotoModePipe = [[SPipe alloc] init];
         _forceLivePhotoPipe = [[SPipe alloc] init];
     }

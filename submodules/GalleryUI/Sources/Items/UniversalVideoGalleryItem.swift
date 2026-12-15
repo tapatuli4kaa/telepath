@@ -3958,6 +3958,23 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
 
             return (items, topItems)
         }
+        // Telepath: the media origin row (messages ▸ show media origin), appended as a further step so the menu's own
+        // body is untouched. only `items` grows; the top row is a different surface.
+        |> mapToSignal { [weak self] result -> Signal<(items: [ContextMenuItem], topItems: [ContextMenuItem]), NoError> in
+            guard !isSettings, let self, let (message, _, _) = self.contentInfo() else {
+                return .single(result)
+            }
+            let mediaSubject: GalleryMediaSubject?
+            if case let .message(_, subject) = self.item?.contentInfo {
+                mediaSubject = subject
+            } else {
+                mediaSubject = nil
+            }
+            return telepathMediaOriginMenuItems(context: self.context, message: message, mediaSubject: mediaSubject)
+            |> map { originItems -> (items: [ContextMenuItem], topItems: [ContextMenuItem]) in
+                return (result.items + originItems, result.topItems)
+            }
+        }
     }
 
     @objc func openStickersButtonPressed() {

@@ -231,6 +231,10 @@ swift_library(
         "//submodules/ShareItems:ShareItems",
         "//submodules/ShareItems/Impl:ShareItemsImpl",
         "//submodules/SettingsUI:SettingsUI",
+        # Telepath: the shot, pitch-shifted recording, chat export.
+        "//submodules/TelegramUI/Components/Chat/MessageShotScreen",
+        "//submodules/TelepathAudioPitch:TelepathAudioPitch",
+        "//submodules/TelepathChatExport:TelepathChatExport",
         "//submodules/UrlHandling:UrlHandling",
         "//submodules/HexColor:HexColor",
         "//submodules/QrCode:QrCode",

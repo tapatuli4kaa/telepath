@@ -2318,7 +2318,8 @@ final class ComposePollScreenComponent: Component {
                     value = timeIntervalString(strings: environment.strings, value: duration)
                 case let .deadline(deadline):
                     title = environment.strings.CreatePoll_LimitDuration_PollEnds
-                    value = stringForMediumCompactDate(timestamp: deadline, strings: environment.strings, dateTimeFormat: environment.dateTimeFormat, withTime: true)
+                    // Telepath: a time someone picked, never with seconds ("seconds in times").
+                    value = stringForMediumCompactDate(timestamp: deadline, strings: environment.strings, dateTimeFormat: environment.dateTimeFormat, withTime: true, withSeconds: false)
                 }
                 
                 pollSettingsSectionItems.append(AnyComponentWithIdentity(id: "duration", component: AnyComponent(ListActionItemComponent(

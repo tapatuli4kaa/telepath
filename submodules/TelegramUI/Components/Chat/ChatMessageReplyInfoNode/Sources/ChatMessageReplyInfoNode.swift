@@ -756,7 +756,7 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
             
             let hasSpoiler: Bool
             if let message = arguments.message {
-                hasSpoiler = message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute })
+                hasSpoiler = !TelepathFlags.disableMediaSpoilers && message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) // Telepath: "disable spoilers for media"
             } else {
                 hasSpoiler = false
             }

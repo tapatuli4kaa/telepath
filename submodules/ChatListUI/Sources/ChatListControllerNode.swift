@@ -122,6 +122,9 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
     private var enableAdjacentFilterLoading: Bool = false
     
     private var panRecognizer: InteractiveTransitionGestureRecognizer?
+    // Telepath: the folder swipe follows the finger frame by frame, which a promotion screen ran at 60 hz; held through
+    // the swipe and the spring that settles it (never in low power mode: the lease checks).
+    private let panRefreshLease = ProMotionRefreshRateLease()
     
     let leftSeparatorLayer: SimpleLayer
     
@@ -689,6 +692,8 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
         switch recognizer.state {
         case .began:
             self.onFilterSwitch?()
+            // Telepath: the full rate while the finger drags the folders.
+            self.panRefreshLease.begin(in: self.view, gesture: recognizer)
             
             self.transitionFractionOffset = 0.0
             if let (layout, navigationBarHeight, visualNavigationHeight, originalNavigationHeight, cleanNavigationBarHeight, insets, isReorderingFilters, isEditing, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset) = self.validLayout, let itemNode = self.itemNodes[self.selectedId] {
@@ -803,6 +808,8 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
                 self.pinnedHeaderDisplayFractionUpdated?(transition)
             }
         case .cancelled, .ended:
+            // Telepath: and through the spring that settles the folders.
+            self.panRefreshLease.hold(in: self.view, for: 0.5)
             if let (layout, navigationBarHeight, visualNavigationHeight, originalNavigationHeight: originalNavigationHeight, cleanNavigationBarHeight, insets, isReorderingFilters, isEditing, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset) = self.validLayout, let selectedIndex = self.availableFilters.firstIndex(where: { $0.id == self.selectedId }) {
                 let translation = recognizer.translation(in: self.view)
                 let velocity = recognizer.velocity(in: self.view)

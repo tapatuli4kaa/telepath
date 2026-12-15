@@ -12,7 +12,8 @@ public func getDateTimeComponents(timestamp: Int32) -> (day: Int32, month: Int32
     return (timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year, timeinfo.tm_hour, timeinfo.tm_min)
 }
 
-public func stringForMediumCompactDate(timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, withTime: Bool = true) -> String {
+// Telepath: `withSeconds` follows "seconds in times" by default.
+public func stringForMediumCompactDate(timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, withTime: Bool = true, withSeconds: Bool = timestampsShowSeconds) -> String {
     var t: time_t = Int(timestamp)
     var timeinfo = tm()
     localtime_r(&t, &timeinfo);
@@ -22,7 +23,7 @@ public func stringForMediumCompactDate(timestamp: Int32, strings: PresentationSt
     
     let timeString: String
     if withTime {
-        timeString = " \(stringForShortTimestamp(hours: Int32(timeinfo.tm_hour), minutes: Int32(timeinfo.tm_min), dateTimeFormat: dateTimeFormat))"
+        timeString = " \(stringForShortTimestamp(hours: Int32(timeinfo.tm_hour), minutes: Int32(timeinfo.tm_min), seconds: withSeconds ? Int32(timeinfo.tm_sec) : nil, dateTimeFormat: dateTimeFormat))"
     } else {
         timeString = ""
     }
@@ -36,7 +37,8 @@ public func stringForMediumCompactDate(timestamp: Int32, strings: PresentationSt
     return dateString
 }
 
-public func stringForMediumDate(timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, withTime: Bool = true) -> String {
+// Telepath: `withSeconds` follows "seconds in times" by default.
+public func stringForMediumDate(timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, withTime: Bool = true, withSeconds: Bool = timestampsShowSeconds) -> String {
     var t: time_t = Int(timestamp)
     var timeinfo = tm()
     localtime_r(&t, &timeinfo);
@@ -57,21 +59,22 @@ public func stringForMediumDate(timestamp: Int32, strings: PresentationStrings, 
     }
     
     if withTime {
-        let timeString = stringForShortTimestamp(hours: Int32(timeinfo.tm_hour), minutes: Int32(timeinfo.tm_min), dateTimeFormat: dateTimeFormat)
+        let timeString = stringForShortTimestamp(hours: Int32(timeinfo.tm_hour), minutes: Int32(timeinfo.tm_min), seconds: withSeconds ? Int32(timeinfo.tm_sec) : nil, dateTimeFormat: dateTimeFormat)
         return strings.Time_MediumDate(dateString, timeString).string
     } else {
         return dateString
     }
 }
 
-public func stringForFullDate(timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat) -> String {
+// Telepath: `withSeconds` follows "seconds in times" by default.
+public func stringForFullDate(timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, withSeconds: Bool = timestampsShowSeconds) -> String {
     var t: time_t = Int(timestamp)
     var timeinfo = tm()
     localtime_r(&t, &timeinfo);
     
     let dayString = "\(timeinfo.tm_mday)"
     let yearString = "\(2000 + timeinfo.tm_year - 100)"
-    let timeString = stringForShortTimestamp(hours: Int32(timeinfo.tm_hour), minutes: Int32(timeinfo.tm_min), dateTimeFormat: dateTimeFormat)
+    let timeString = stringForShortTimestamp(hours: Int32(timeinfo.tm_hour), minutes: Int32(timeinfo.tm_min), seconds: withSeconds ? Int32(timeinfo.tm_sec) : nil, dateTimeFormat: dateTimeFormat)
     
     let monthFormat: (String, String, String) -> PresentationStrings.FormattedString
     switch timeinfo.tm_mon + 1 {

@@ -10,6 +10,9 @@ import PresentationDataUtils
 import AccountContext
 import UndoUI
 import QuickReactionSetupController
+// Telepath: messages ▸ spoof media origin's choices, and messages ▸ exported chats.
+import TelepathMediaOrigin
+import TelepathChatExport
 
 // Telepath's settings: a main page with the feature groups. Every page is a list of plain rows
 // (`TelepathSettingsRow`) built from the current values; a row's id says what it does. rows have no icons.
@@ -137,6 +140,11 @@ private struct TelepathSettingsBuilder {
     mutating func header(_ text: String) {
         self.sectionId += 1
         self.add(id: self.sectionId * 100, .header(text), place: 0, deepLink: nil)
+    }
+
+    /// Telepath: starts a section without a header, for rows that need a footer of their own under the previous ones.
+    mutating func section() {
+        self.sectionId += 1
     }
 
     /// a row goes in its section by `place`, by default its id's place in the section (its id past the section's
@@ -469,14 +477,98 @@ private func telepathAccountsController(context: AccountContext, focus: Telepath
 
 // MARK: - Messages
 
+// telepath: the messages page: round videos and voice messages, the message menu, media (with the shot), how messages
+// look, spoilers, sending and notifications, and chat export. the rows that existed before keep their ids: seconds (1)
+// and original date of forwards (2). every other id is its section's hundreds plus its place.
 private func telepathMessagesController(context: AccountContext, focus: TelepathSettingsFocus? = nil) -> ViewController {
-    return telepathSettingsPageController(context: context, focus: focus, page: { _ in
-        return TelepathSettingsPage(title: { $0.settingsMessages }, entries: { strings, _ in
+    return telepathSettingsPageController(context: context, focus: focus, page: { push in
+        var page = TelepathSettingsPage(title: { $0.settingsMessages }, entries: { strings, _ in
             var b = TelepathSettingsBuilder()
-            b.header(strings.settingsMessagesHeader)
-            b.add(id: b.id(1), .toggle(strings.settingsMessageSeconds, TelepathSettings.showMessageSeconds, enabled: true), deepLink: "messages/seconds")
-            b.add(id: b.id(2), .toggle(strings.settingsForwardDates, TelepathSettings.showForwardDates, enabled: true), deepLink: "messages/forward-dates")
-            b.add(id: b.id(3), .info(strings.settingsForwardDatesInfo))
+
+            // section 0: round videos & voice messages.
+            b.header(strings.messagesPageRecordingHeader)
+            b.add(id: 3, .link(strings.recordingTitle), place: 101, deepLink: "messages/recording")
+
+            // section 1: the message menu.
+            b.header(strings.messagesPageContextMenuHeader)
+            b.add(id: 101, .link(strings.readActions), deepLink: "messages/read-actions")
+            b.add(id: 102, .link(strings.contextMenuSettings), deepLink: "messages/context-menu")
+            b.add(id: 103, .toggle(strings.messagesOpenMenuOnTap, TelepathFlags.openMessageMenuOnTap, enabled: true), deepLink: "messages/open-menu-on-tap")
+            b.add(id: 104, .info(strings.messagesOpenMenuOnTapInfo))
+
+            // section 2: media.
+            b.header(strings.messagesMediaSectionHeader)
+            b.add(id: 201, .toggle(strings.messagesShowMediaOrigin, TelepathFlags.showMediaOrigin, enabled: true), deepLink: "messages/show-media-origin")
+            b.add(id: 202, .choice(strings.messagesSpoofMediaOrigin, TelepathMediaOrigin.pickerLabel(targetId: TelepathFlags.mediaOriginTargetId, offTitle: strings.messagesMediaOriginOff, unknownTitle: strings.messagesMediaOriginUnknown)), deepLink: "messages/spoof-media-origin")
+            b.add(id: 203, .toggle(strings.messagesSendMediaInHighQuality, TelepathFlags.sendMediaInHighQuality, enabled: true), deepLink: "messages/send-media-in-hd")
+            b.add(id: 204, .labelLink(strings.shotTitle, label: TelepathFlags.messageShot ? strings.shotOn : strings.shotOff), deepLink: "messages/shot")
+            b.add(id: 205, .toggle(strings.messagesOpenVideoFilesInGallery, TelepathFlags.openVideoFilesInGallery, enabled: true), deepLink: "messages/video-files-in-gallery")
+            b.add(id: 206, .info(strings.messagesOpenVideoFilesInGalleryInfo))
+
+            // section 3: deletion effects.
+            b.section()
+            b.add(id: 301, .toggle(strings.messagingDeletionEffects, TelepathFlags.messageDeletionEffects, enabled: true), deepLink: "messages/deletion-effects")
+            b.add(id: 302, .info(strings.messagingDeletionEffectsInfo))
+
+            // section 4: forwards and counts. original date of forwards keeps its id (2).
+            b.section()
+            b.add(id: 2, .toggle(strings.settingsForwardDates, TelepathSettings.showForwardDates, enabled: true), place: 101, deepLink: "messages/forward-dates")
+            b.add(id: 402, .toggle(strings.messagesForwardCounts, TelepathFlags.showForwardCounts, enabled: true), deepLink: "messages/forward-counts")
+            b.add(id: 403, .toggle(strings.messagesExactViewCounts, TelepathFlags.exactViewCounts, enabled: true), deepLink: "messages/exact-view-counts")
+            b.add(id: 404, .info(strings.messagesPageForwardsInfo))
+
+            // section 5: seconds in times. the master keeps its id (1); its places show while it is on.
+            b.section()
+            let showSeconds = TelepathSettings.showMessageSeconds
+            b.add(id: 1, .toggle(strings.messagingSecondsInTimes, showSeconds, enabled: true), place: 101, deepLink: "messages/seconds")
+            if showSeconds {
+                b.add(id: 502, .toggle(strings.messagingSecondsInBubbles, TelepathFlags.secondsInBubbles, enabled: true), deepLink: "messages/seconds-bubbles")
+                b.add(id: 503, .toggle(strings.messagingSecondsInChatList, TelepathFlags.secondsInChatList, enabled: true), deepLink: "messages/seconds-chat-list")
+                b.add(id: 504, .toggle(strings.messagingSecondsInLastSeen, TelepathFlags.secondsInLastSeen, enabled: true), deepLink: "messages/seconds-last-seen")
+                b.add(id: 505, .toggle(strings.messagingSecondsInOtherPlaces, TelepathFlags.secondsInOtherPlaces, enabled: true), deepLink: "messages/seconds-other")
+                b.add(id: 506, .info(strings.messagingSecondsInfo))
+            }
+
+            // section 6: spoilers.
+            b.section()
+            b.add(id: 601, .toggle(strings.disableTextSpoilers, TelepathFlags.disableTextSpoilers, enabled: true), deepLink: "messages/disable-text-spoilers")
+            b.add(id: 602, .toggle(strings.disableMediaSpoilers, TelepathFlags.disableMediaSpoilers, enabled: true), deepLink: "messages/disable-media-spoilers")
+            b.add(id: 603, .info(strings.disableSpoilersInfo))
+
+            // section 7: other: editing and forwarding.
+            b.header(strings.messagesPageOtherHeader)
+            b.add(id: 701, .toggle(strings.messagesDoubleTapToEdit, TelepathFlags.doubleTapToEditMessages, enabled: true), deepLink: "messages/double-tap-to-edit")
+            b.add(id: 702, .toggle(strings.settingsEditTextWhenForwarding, TelepathFlags.editTextWhenForwarding, enabled: true), deepLink: "messages/edit-text-when-forwarding")
+            b.add(id: 703, .toggle(strings.messagingSendWithoutVia, TelepathFlags.sendInlineResultsWithoutVia, enabled: true), deepLink: "messages/without-via")
+            b.add(id: 704, .info(strings.messagingSendWithoutViaInfo))
+
+            // section 8: sending and showing.
+            b.section()
+            b.add(id: 801, .toggle(strings.messagesRememberSendAs, TelepathFlags.rememberSendAsPeer, enabled: true), deepLink: "messages/post-as-channel")
+            b.add(id: 802, .toggle(strings.messagesHidePreviewLinks, TelepathFlags.hidePreviewLinks, enabled: true), deepLink: "messages/hide-link-previews")
+            b.add(id: 803, .toggle(strings.messagesDisableWidgets, TelepathFlags.disableWidgets, enabled: true), deepLink: "messages/disable-widgets")
+            b.add(id: 804, .info(strings.messagesPageSendingInfo))
+
+            // section 9: hide notifications. the switch hides only the categories picked under it, so it can be turned
+            // on only while one is picked.
+            b.section()
+            let hasCategories = TelepathFlags.hasHiddenNotificationCategories
+            b.add(id: 901, .toggle(strings.hideNotifications, TelepathFlags.hideNotifications && hasCategories, enabled: hasCategories), deepLink: "messages/hide-notifications")
+            b.add(id: 902, .toggle(strings.hideNotificationsReactions, TelepathFlags.hideReactionNotifications, enabled: true), deepLink: "messages/hide-notifications-reactions")
+            b.add(id: 903, .toggle(strings.hideNotificationsMentions, TelepathFlags.hideMentionNotifications, enabled: true), deepLink: "messages/hide-notifications-mentions")
+            b.add(id: 904, .toggle(strings.hideNotificationsMoney, TelepathFlags.hideMoneyNotifications, enabled: true), deepLink: "messages/hide-notifications-money")
+            b.add(id: 905, .info(strings.hideNotificationsInfo))
+
+            // section 10: disguised links.
+            b.section()
+            b.add(id: 1001, .toggle(strings.warnMisleadingLinks, TelepathFlags.warnMisleadingLinks, enabled: true), deepLink: "messages/warn-disguised-links")
+            b.add(id: 1002, .info(strings.warnMisleadingLinksInfo))
+
+            // section 11: chat export.
+            b.header(strings.settingsChatExportHeader)
+            b.add(id: 1101, .toggle(strings.settingsChatExport, TelepathFlags.chatExport, enabled: true), deepLink: "messages/chat-export")
+            b.add(id: 1102, .link(strings.settingsExportedChats), deepLink: "messages/exported-chats")
+            b.add(id: 1103, .info(strings.settingsChatExportInfo))
             return b.entries
         }, toggle: { id, value in
             switch id {
@@ -484,11 +576,91 @@ private func telepathMessagesController(context: AccountContext, focus: Telepath
                 TelepathSettings.showMessageSeconds = value
             case 2:
                 TelepathSettings.showForwardDates = value
+            case 103:
+                TelepathFlags.openMessageMenuOnTap = value
+            case 201:
+                TelepathFlags.showMediaOrigin = value
+            case 203:
+                TelepathFlags.sendMediaInHighQuality = value
+            case 205:
+                TelepathFlags.openVideoFilesInGallery = value
+            case 301:
+                TelepathFlags.messageDeletionEffects = value
+            case 402:
+                TelepathFlags.showForwardCounts = value
+            case 403:
+                TelepathFlags.exactViewCounts = value
+            case 502:
+                TelepathFlags.setShowsSeconds(value, in: .bubbles)
+            case 503:
+                TelepathFlags.setShowsSeconds(value, in: .chatList)
+            case 504:
+                TelepathFlags.setShowsSeconds(value, in: .lastSeen)
+            case 505:
+                TelepathFlags.setShowsSeconds(value, in: .other)
+            case 601:
+                TelepathFlags.disableTextSpoilers = value
+            case 602:
+                TelepathFlags.disableMediaSpoilers = value
+            case 701:
+                TelepathFlags.doubleTapToEditMessages = value
+            case 702:
+                TelepathFlags.editTextWhenForwarding = value
+            case 703:
+                TelepathFlags.sendInlineResultsWithoutVia = value
+            case 801:
+                TelepathFlags.rememberSendAsPeer = value
+            case 802:
+                TelepathFlags.hidePreviewLinks = value
+            case 803:
+                TelepathFlags.disableWidgets = value
+            case 901:
+                TelepathFlags.hideNotifications = value
+            case 902:
+                TelepathFlags.hideReactionNotifications = value
+            case 903:
+                TelepathFlags.hideMentionNotifications = value
+            case 904:
+                TelepathFlags.hideMoneyNotifications = value
+            case 1001:
+                TelepathFlags.warnMisleadingLinks = value
+            case 1101:
+                TelepathFlags.chatExport = value
             default:
                 break
             }
-        }, select: { _ in
+        }, select: { id in
+            switch id {
+            case 3:
+                push(telepathRecordingSettingsController(context: context))
+            case 101:
+                push(telepathReadActionsSettingsController(context: context))
+            case 102:
+                push(telepathContextMenuSettingsController(context: context))
+            case 204:
+                push(telepathShotSettingsController(context: context))
+            case 1102:
+                push(telepathExportedChatsController(context: context))
+            default:
+                break
+            }
         })
+        page.menu = { id, strings in
+            guard id == 202 else {
+                return nil
+            }
+            let current = TelepathFlags.mediaOriginTargetId
+            // an id that names no target now (an unavailable one) reads as off, as the encoder treats it.
+            let options = TelepathMediaOrigin.pickerOptions(offTitle: strings.messagesMediaOriginOff, unknownTitle: strings.messagesMediaOriginUnknown)
+            let currentIsKnown = options.contains(where: { $0.id == current })
+            return options.map { option -> TelepathPickerOption in
+                let isSelected = currentIsKnown ? option.id == current : option.id.isEmpty
+                return TelepathPickerOption(title: option.title, isSelected: isSelected, action: {
+                    TelepathFlags.mediaOriginTargetId = option.id
+                })
+            }
+        }
+        return page
     })
 }
 

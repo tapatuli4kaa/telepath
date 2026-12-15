@@ -1288,7 +1288,8 @@ private func attributedStringForRichTextContent(_ text: RichText, styleStack: In
         case let .textSpoiler(text):
             let result = attributedStringForRichText(text, styleStack: styleStack, url: url, inlineButtonMaxWidth: inlineButtonMaxWidth, formatDate: formatDate, quoteSource: quoteSource)
             let mutable = result.mutableCopy() as! NSMutableAttributedString
-            if mutable.length != 0 {
+            // Telepath: "disable spoilers for text" renders the range as plain text.
+            if mutable.length != 0 && !TelepathFlags.disableTextSpoilers {
                 mutable.addAttribute(NSAttributedString.Key(rawValue: TelegramTextAttributes.Spoiler), value: true, range: NSRange(location: 0, length: mutable.length))
             }
             return mutable

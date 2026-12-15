@@ -21,6 +21,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <mutex>
 
 static inline float JXLGetDistance(int32_t quality) {
     if (quality == 0) {
@@ -341,6 +342,54 @@ NSArray<NSNumber *> * _Nonnull extractJPEGDataScans(NSData * _Nonnull data) {
     return result;
 }
 
+// telepath: what outgoing jpegs claim about the client that produced them; see the header. applied to the two
+// encoders that produce uploaded jpegs, not to compressMiniThumbnail, whose header is stripped against
+// getHeaderPattern() and rebuilt by the receiver.
+static uint8_t telepathDensityUnit = 0;
+static uint16_t telepathXDensity = 0;
+static uint16_t telepathYDensity = 0;
+static NSData *telepathICCProfile = nil;
+static bool telepathRandomizeDensity = false;
+static std::mutex telepathOriginMutex;
+
+void telepathSetJPEGOrigin(uint8_t densityUnit, uint16_t xDensity, uint16_t yDensity, NSData * _Nullable iccProfile, BOOL randomizeDensity) {
+    std::lock_guard<std::mutex> lock(telepathOriginMutex);
+    telepathDensityUnit = densityUnit;
+    telepathXDensity = xDensity;
+    telepathYDensity = yDensity;
+    telepathICCProfile = iccProfile;
+    telepathRandomizeDensity = randomizeDensity;
+}
+
+// telepath: snapshot the settings once per encode so a concurrent change cannot mix modes.
+static NSData *telepathApplyJPEGOriginBeforeStart(j_compress_ptr cinfo) {
+    std::lock_guard<std::mutex> lock(telepathOriginMutex);
+    if (telepathRandomizeDensity) {
+        const uint8_t unit = (uint8_t)(1 + arc4random_uniform(2));
+        uint16_t density;
+        do {
+            density = (uint16_t)(1 + arc4random_uniform(UINT16_MAX));
+        } while (density == 1 || density == 72 || density == 96 || density == 120 || density == 144 || density == 200 || (unit == 1 && (density >> 8) == 1));
+        cinfo->density_unit = unit;
+        // equal axes keep square pixels; this metadata does not resize the image.
+        cinfo->X_density = density;
+        cinfo->Y_density = density;
+        return nil;
+    }
+    if (telepathXDensity != 0 && telepathYDensity != 0) {
+        cinfo->density_unit = telepathDensityUnit;
+        cinfo->X_density = telepathXDensity;
+        cinfo->Y_density = telepathYDensity;
+    }
+    return telepathICCProfile;
+}
+
+static void telepathApplyJPEGOriginAfterStart(j_compress_ptr cinfo, NSData *iccProfile) {
+    if (iccProfile != nil) {
+        jpeg_write_marker(cinfo, JPEG_APP0 + 2, (const JOCTET *)iccProfile.bytes, (unsigned int)iccProfile.length);
+    }
+}
+
 #if USE_JPEGLI
 NSData * _Nullable compressJPEGData(UIImage * _Nonnull sourceImage) {
     int width = (int)(sourceImage.size.width * sourceImage.scale);
@@ -403,7 +452,9 @@ NSData * _Nullable compressJPEGData(UIImage * _Nonnull sourceImage) {
     cinfo.optimize_coding = TRUE;
     jpeg_set_quality(&cinfo, 72, 1);
     jpeg_simple_progression(&cinfo);
+    NSData *originICCProfile = telepathApplyJPEGOriginBeforeStart(&cinfo); // telepath: spoof media origin
     jpeg_start_compress(&cinfo, 1);
+    telepathApplyJPEGOriginAfterStart(&cinfo, originICCProfile);
     
     JSAMPROW rowPointer[1];
     while (cinfo.next_scanline < cinfo.image_height) {
@@ -422,7 +473,8 @@ NSData * _Nullable compressJPEGData(UIImage * _Nonnull sourceImage) {
     return result;
 }
 #else
-NSData * _Nullable compressJPEGData(UIImage * _Nonnull sourceImage, NSString * _Nonnull tempFilePath) {
+// telepath: compressJPEGData with a quality and chroma choice (compressProgressiveJPEGData).
+static NSData * _Nullable compressJPEGDataInternal(UIImage * _Nonnull sourceImage, NSString * _Nonnull tempFilePath, int quality, BOOL disableChromaSubsampling) {
     FILE *outfile = fopen([tempFilePath UTF8String], "w");
     if (!outfile) {
         return nil;
@@ -484,9 +536,18 @@ NSData * _Nullable compressJPEGData(UIImage * _Nonnull sourceImage, NSString * _
     cinfo.arith_code = FALSE;
     cinfo.dct_method = JDCT_ISLOW;
     cinfo.optimize_coding = TRUE;
-    jpeg_set_quality(&cinfo, 72, 1);
+    jpeg_set_quality(&cinfo, quality, 1);
+    if (disableChromaSubsampling) {
+        // telepath: 4:4:4, which coloured text (a screenshot) needs; 4:2:0 halves the chroma resolution.
+        cinfo.comp_info[0].h_samp_factor = 1;
+        cinfo.comp_info[0].v_samp_factor = 1;
+    }
+    // progressive is not optional: a sent photo is read back through the byte offsets of the server's progressive
+    // scan table, which for the sender index into this very file.
     jpeg_simple_progression(&cinfo);
+    NSData *originICCProfile = telepathApplyJPEGOriginBeforeStart(&cinfo); // telepath: spoof media origin
     jpeg_start_compress(&cinfo, 1);
+    telepathApplyJPEGOriginAfterStart(&cinfo, originICCProfile);
     
     JSAMPROW rowPointer[1];
     while (cinfo.next_scanline < cinfo.image_height) {
@@ -506,6 +567,14 @@ NSData * _Nullable compressJPEGData(UIImage * _Nonnull sourceImage, NSString * _
     [[NSFileManager defaultManager] removeItemAtPath:tempFilePath error:nil];
     
     return result;
+}
+
+NSData * _Nullable compressJPEGData(UIImage * _Nonnull sourceImage, NSString * _Nonnull tempFilePath) {
+    return compressJPEGDataInternal(sourceImage, tempFilePath, 72, NO);
+}
+
+NSData * _Nullable compressProgressiveJPEGData(UIImage * _Nonnull sourceImage, NSString * _Nonnull tempFilePath, int quality, BOOL disableChromaSubsampling) {
+    return compressJPEGDataInternal(sourceImage, tempFilePath, quality, disableChromaSubsampling);
 }
 #endif
 

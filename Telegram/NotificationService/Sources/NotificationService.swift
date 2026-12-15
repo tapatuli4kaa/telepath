@@ -48,6 +48,42 @@ private func rootPathForBasePath(_ appGroupPath: String) -> String {
     return appGroupPath + "/telegram-data"
 }
 
+// telepath: whether a push's body shows a message's text with its spoilers masked, so that "disable spoilers for text"
+// may replace it with the text in the clear: the message has a spoiler, and the body holds the text's first stretch
+// outside the spoilers. a body that does not (the preview is hidden, the text is all spoilers) is kept as it is.
+private func telepathBodyShowsText(_ body: String?, text: String, entities: [MessageTextEntity]) -> Bool {
+    guard let body, !text.isEmpty else {
+        return false
+    }
+    let spoilers = entities.compactMap { entity -> Range<Int>? in
+        if case .Spoiler = entity.type {
+            return entity.range
+        }
+        return nil
+    }.sorted(by: { $0.lowerBound < $1.lowerBound })
+    if spoilers.isEmpty {
+        return false
+    }
+    let nsText = text as NSString
+    var location = 0
+    var sample: String?
+    for range in spoilers {
+        let end = min(range.lowerBound, nsText.length)
+        if end > location {
+            sample = nsText.substring(with: NSRange(location: location, length: end - location))
+            break
+        }
+        location = max(location, min(range.upperBound, nsText.length))
+    }
+    if sample == nil, location < nsText.length {
+        sample = nsText.substring(from: location)
+    }
+    guard let trimmedSample = sample?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedSample.isEmpty else {
+        return false
+    }
+    return body.contains(String(trimmedSample.prefix(24)))
+}
+
 private let deviceColorSpace: CGColorSpace = {
     if #available(iOSApplicationExtension 9.3, iOS 9.3, *) {
         if let colorSpace = CGColorSpace(name: CGColorSpace.displayP3) {
@@ -929,6 +965,10 @@ private final class NotificationServiceHandler {
                 voiceCallSettings = VoiceCallSettings.defaultSettings
             }
 
+            // telepath: the extension cannot read the app's options, so it reads the copy the app keeps in the app group
+            // (hidden money notifications, disabled spoilers).
+            let telepathSharedFlags = TelepathSharedFlags.load(rootPath: rootPath)
+
             guard let strongSelf = self, let recordId = recordId else {
                 Logger.shared.log("NotificationService \(episode)", "Couldn't find a matching decryption key")
 
@@ -1020,6 +1060,22 @@ private final class NotificationServiceHandler {
                     }
 
                     Logger.shared.log("NotificationService \(episode)", "Decrypted payload: \(payloadJson)")
+
+                    // telepath: hidden money notifications (telepath ▸ messages ▸ hide notifications) show nothing for
+                    // received ton.
+                    if telepathSharedFlags.hideMoneyNotifications {
+                        let apsAlert = (payloadJson["aps"] as? [String: Any])?["alert"] as? [String: Any]
+                        let locKeys = [payloadJson["loc-key"] as? String, apsAlert?["loc-key"] as? String].compactMap { $0 }
+                        if locKeys.contains(where: { TelepathFlags.isMoneyNotificationKey($0) }) {
+                            Logger.shared.log("NotificationService \(episode)", "Hidden money notification")
+
+                            let content = NotificationContent(isLockedMessage: nil)
+                            updateCurrentContent(content)
+                            completed()
+
+                            return
+                        }
+                    }
 
                     var peerId: PeerId?
                     var messageId: MessageId.Id?
@@ -1541,7 +1597,8 @@ private final class NotificationServiceHandler {
                                             return
                                         }
                                         
-                                        let mediaAttachment = notificationMediaAttachment(payloadMedia: mediaAttachment, message: storedMessage)
+                                        // telepath: "disable spoilers for media" attaches media hidden only by a spoiler.
+                                        let mediaAttachment = notificationMediaAttachment(payloadMedia: mediaAttachment, message: storedMessage, revealsMediaSpoilers: telepathSharedFlags.disableMediaSpoilers)
 
                                         var fetchMediaSignal: Signal<Data?, NoError> = .single(nil)
                                         if let mediaAttachment {
@@ -2125,8 +2182,11 @@ private final class NotificationServiceHandler {
                                             var content = content
                                             
                                             let storedMessage = messageId.flatMap(transaction.getMessage)
-                                            if let message = storedMessage, !message.containsSecretMedia, !message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
-                                                if enableInlineEmoji, let author = message.author {
+                                            // telepath: with "disable spoilers for media" the text of a message whose media is
+                                            // under a spoiler is read too, and with "disable spoilers for text" the body is
+                                            // rebuilt from the message's own text (the server masks its spoilers).
+                                            if let message = storedMessage, !message.containsSecretMedia, telepathSharedFlags.disableMediaSpoilers || !message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
+                                                if enableInlineEmoji || telepathSharedFlags.disableTextSpoilers, let author = message.author {
                                                     let authorTitle = author.debugDisplayTitle
                                                     var needsPrefix = false
                                                     if message.id.peerId.namespace == Namespaces.Peer.CloudGroup {
@@ -2139,18 +2199,24 @@ private final class NotificationServiceHandler {
                                                     let messagePrefix = needsPrefix ? "\(authorTitle): " : ""
                                                     let messagePrefixLength = (messagePrefix as NSString).length
                                                     if let textEntitiesAttribute = message.textEntitiesAttribute {
-                                                        for entity in textEntitiesAttribute.entities {
-                                                            if case let .CustomEmoji(_, fileId) = entity.type {
-                                                                content.customEmoji.append(NotificationContent.CustomEmoji(range: (entity.range.lowerBound + messagePrefixLength) ..< (entity.range.upperBound + messagePrefixLength), fileId: fileId))
+                                                        if enableInlineEmoji { // telepath
+                                                            for entity in textEntitiesAttribute.entities {
+                                                                if case let .CustomEmoji(_, fileId) = entity.type {
+                                                                    content.customEmoji.append(NotificationContent.CustomEmoji(range: (entity.range.lowerBound + messagePrefixLength) ..< (entity.range.upperBound + messagePrefixLength), fileId: fileId))
+                                                                }
                                                             }
                                                         }
-                                                        if !content.customEmoji.isEmpty {
+                                                        // telepath: the server's body has the spoilers masked; the message's own text has
+                                                        // them in the clear. not for the login codes of the notifications chat, and only
+                                                        // when the server's body shows the message's text at all (`telepathBodyShowsText`).
+                                                        let telepathRevealsSpoilers = telepathSharedFlags.disableTextSpoilers && !message.id.peerId.isTelegramNotifications && telepathBodyShowsText(content.body, text: message.text, entities: textEntitiesAttribute.entities)
+                                                        if !content.customEmoji.isEmpty || telepathRevealsSpoilers {
                                                             content.body = messagePrefix + message.text
                                                         }
                                                     }
                                                     // A rich message's emoji are in its page, and its text is empty: the server's
                                                     // body is kept, with each emoji found in it by its alt text.
-                                                    if content.customEmoji.isEmpty, let richText = message.richText, let body = content.body {
+                                                    if enableInlineEmoji, content.customEmoji.isEmpty, let richText = message.richText, let body = content.body {
                                                         let page = richText.fullInstantPage ?? richText.instantPage
                                                         let start = body.hasPrefix(messagePrefix) ? messagePrefixLength : 0
                                                         for emoji in notificationRichTextCustomEmoji(body: body, from: start, runs: page.customEmojiTextRuns) {

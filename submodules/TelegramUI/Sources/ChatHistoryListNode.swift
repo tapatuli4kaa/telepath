@@ -4666,7 +4666,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         self.currentDeleteAnimationCorrelationIds.formUnion(expiredMessageStableIds)
         
         var appliedDeleteAnimationCorrelationIds = Set<UInt32>()
-        if !self.currentDeleteAnimationCorrelationIds.isEmpty && self.allowDustEffect {
+        // Telepath: "message deletion effects" off, deleted messages disappear without turning to dust.
+        if !self.currentDeleteAnimationCorrelationIds.isEmpty && self.allowDustEffect && TelepathFlags.messageDeletionEffects {
             var foundItemNodes: [ChatMessageItemView] = []
             self.forEachItemNode { itemNode in
                 if let itemNode = itemNode as? ChatMessageItemView, let item = itemNode.item {

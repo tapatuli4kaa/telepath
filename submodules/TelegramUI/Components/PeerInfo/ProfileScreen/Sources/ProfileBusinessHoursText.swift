@@ -82,7 +82,8 @@ func profileBusinessOpensText(minutesUntilOpen: Int, calendar: Calendar, present
     }
     let openDate = date.addingTimeInterval(Double(minutesUntilOpen * 60))
     let openTimestamp = Int32(openDate.timeIntervalSince1970) + Int32(calendar.timeZone.secondsFromGMT() - TimeZone.current.secondsFromGMT())
-    return humanReadableStringForTimestamp(strings: strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: openTimestamp, alwaysShowTime: true, allowYesterday: false, format: HumanReadableStringFormat(
+    // Telepath: an opening time is whole minutes from now, not a moment, so "seconds in times" does not lengthen it.
+    return humanReadableStringForTimestamp(strings: strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: openTimestamp, alwaysShowTime: true, allowYesterday: false, withSeconds: false, format: HumanReadableStringFormat(
         dateFormatString: { value in
             let text = PresentationStrings.FormattedString(string: strings.Chat_MessageSeenTimestamp_Date(value).string, ranges: [])
             return strings.PeerInfo_BusinessHours_StatusOpensOnDate(text.string)

@@ -1517,6 +1517,9 @@ final class ChatListV2ScreenComponent: Component {
 
         func clearRowHighlight() {
             self.page?.selectionRecognizer.clearHighlight(animated: true)
+            // Telepath: the inline forum's page too, as the old screen clears both lists (CLCN:2510-2513): a topic
+            // opened from the inline forum is selected on that page, and its row stayed highlighted after going back.
+            self.inlinePage?.selectionRecognizer.clearHighlight(animated: true)
         }
 
         /// The status bar tap and the tab's re-tap: the stories strip back to its start, the list to its top.

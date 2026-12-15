@@ -138,6 +138,9 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
     var needReactions = true
     
     let hideAllAdditionalInfo = item.presentationData.isPreview
+    // Telepath: a shot can ask for these back (`PresentationTheme.telepathShotShowsComments`).
+    let hidesComments = hideAllAdditionalInfo && !item.presentationData.theme.theme.telepathShotShowsComments
+    let hidesReactions = hideAllAdditionalInfo && !item.presentationData.theme.theme.telepathShotShowsReactions
     
     var hasSeparateCommentsButton = false
     
@@ -424,6 +427,10 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
         
         inner: for media in message.media {
             if let webpage = media as? TelegramMediaWebpage {
+                // Telepath: "hide link previews" draws no link preview, except in a shot, where the shot's own option decides.
+                if TelepathFlags.hidePreviewLinks && !item.presentationData.theme.theme.telepathIsMessageShot {
+                    break inner
+                }
                 if case let .Loaded(content) = webpage.content {
                     if let story = content.story {
                         if let storyItem = message.associatedStories[story.storyId], !storyItem.data.isEmpty {
@@ -509,13 +516,13 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
         needReactions = false
     }
     
-    if !isAction && !hasSeparateCommentsButton && !Namespaces.Message.allNonRegular.contains(firstMessage.id.namespace) && !hideAllAdditionalInfo {
+    if !isAction && !hasSeparateCommentsButton && !Namespaces.Message.allNonRegular.contains(firstMessage.id.namespace) && !hidesComments {
         if hasCommentButton(item: item) {
             result.append((firstMessage, ChatMessageCommentFooterContentNode.self, ChatMessageEntryAttributes(), BubbleItemAttributes(isAttachment: true, neighborType: .footer, neighborSpacing: .default)))
         }
     }
     
-    if !reactionsAreInline && !hideAllAdditionalInfo, let reactionsAttribute = mergedMessageReactions(attributes: firstMessage.attributes, isTags: firstMessage.areReactionsTags(accountPeerId: item.context.account.peerId)), !reactionsAttribute.reactions.isEmpty {
+    if !reactionsAreInline && !hidesReactions, let reactionsAttribute = mergedMessageReactions(attributes: firstMessage.attributes, isTags: firstMessage.areReactionsTags(accountPeerId: item.context.account.peerId)), !reactionsAttribute.reactions.isEmpty {
         if result.last?.1 == ChatMessageTextBubbleContentNode.self {
         } else if item.bubbleStyle == .bubblelessCard && result.last?.1 != ChatMessageCommentFooterContentNode.self {
             // Without bubbles a card keeps its reactions under its outline, as a message without a card does.
@@ -848,6 +855,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     /// Telepath: the author's badges after the name and its mark (`TelepathBadgeStore`); an answer for the author asks
     /// for the message to be laid out again.
     private var telepathBadgesView: TelepathBadgesView?
+    // Telepath: the author's badges placed before the name.
+    private var telepathLeftBadgesView: TelepathBadgesView?
     private var telepathBadgesDisposable: Disposable?
     private var credibilityIconComponent: EmojiStatusComponent?
     private var credibilityIconContent: EmojiStatusComponent.Content?
@@ -875,6 +884,20 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     
     private var threadInfoNode: ChatMessageThreadInfoNode?
     private var replyInfoNode: ChatMessageReplyInfoNode?
+
+    // Telepath: the shot leaves a reply header out of its picture (tap the header in the preview to toggle it).
+    public var hideReplyForSnapshot = false
+
+    public var snapshotReplyFrame: CGRect? {
+        guard let node = self.replyInfoNode else {
+            return nil
+        }
+        return node.view.convert(node.bounds, to: self.view)
+    }
+
+    public func setSnapshotReplyDimmed(_ dimmed: Bool) {
+        self.replyInfoNode?.alpha = dimmed ? 0.3 : 1.0
+    }
     
     private var contentContainersWrapperNode: ASDisplayNode
     private var contentContainers: [ContentContainer] = []
@@ -1026,6 +1049,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 return .none
             }
             if strongSelf.selectionNode != nil {
+                return .none
+            }
+            // Telepath: the shot editor has no message menu: a long press there only selects text.
+            if let item = strongSelf.item, item.controllerInteraction.isTelepathShotEditor {
                 return .none
             }
             if let item = strongSelf.item, item.controllerInteraction.focusedPollAddOptionMessageId != nil {
@@ -1391,6 +1418,17 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         }
     }
 
+    // Telepath: the shot restores a transcription the chat shows expanded before it measures this message again.
+    public func expandAudioTranscriptionForSnapshot() {
+        for contentNode in self.contentNodes {
+            if let contentNode = contentNode as? ChatMessageFileBubbleContentNode {
+                contentNode.interactiveFileNode.audioTranscriptionState = .expanded
+            } else if let contentNode = contentNode as? ChatMessageInstantVideoBubbleContentNode {
+                contentNode.expandAudioTranscriptionForSnapshot()
+            }
+        }
+    }
+
     /// The voice message's play button, flying in from the recording blob the same way the blob flies: the caller
     /// moves it along the blob's path, and it shrinks from the blob's centre circle (`sourceSize`) to its own size on
     /// the same curve, appearing quickly as the blob fades out. So it animates from where the blob was even when the
@@ -1724,6 +1762,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         let boostBadgeLayout = TextNode.asyncLayout(self.boostBadgeNode)
         let threadInfoLayout = ChatMessageThreadInfoNode.asyncLayout(self.threadInfoNode)
         let forwardInfoLayout = ChatMessageForwardInfoNode.asyncLayout(self.forwardInfoNode)
+        // Telepath: see `hideReplyForSnapshot`.
+        let hideReplyForSnapshot = self.hideReplyForSnapshot
         let replyInfoLayout = ChatMessageReplyInfoNode.asyncLayout(self.replyInfoNode)
         let actionButtonsLayout = ChatMessageActionButtonsNode.asyncLayout(self.actionButtonsNode)
         let reactionButtonsLayout = ChatMessageReactionButtonsNode.asyncLayout(self.reactionButtonsNode)
@@ -1776,6 +1816,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 currentItem: currentItem,
                 currentForwardInfo: currentForwardInfo,
                 isSelected: isSelected,
+                hideReplyForSnapshot: hideReplyForSnapshot,
                 hasExpandedInstantVideoTranscription: hasExpandedInstantVideoTranscription
             )
         }
@@ -1809,9 +1850,12 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         currentItem: ChatMessageItem?,
         currentForwardInfo: ChatMessageAppliedForwardInfo?,
         isSelected: Bool?,
+        hideReplyForSnapshot: Bool,
         hasExpandedInstantVideoTranscription: Bool
     ) -> (ListViewItemNodeLayout, (ListViewItemUpdateAnimation, ListViewItemApply, Bool) -> Void) {
         let isPreview = item.presentationData.isPreview
+        // Telepath: see `PresentationTheme.telepathForceMessageAuthorInfo`.
+        let telepathForceAuthorInfo = item.presentationData.theme.theme.telepathForceMessageAuthorInfo
         let accessibilityData = ChatMessageAccessibilityData(item: item, isSelected: isSelected)
         let isSidePanelOpen = item.controllerInteraction.isSidePanelOpen
         
@@ -1984,9 +2028,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 
                 if bubbleStyle.isBubbleless {
                     // Without bubbles every incoming run is headed by its author, in a chat with a person too.
-                    displayAuthorInfo = chatMessageBubblelessHeadsRow(isMergedWithPrevious: mergedTop.merged, isChannelPostWithoutProfiles: isBubblelessChannelPost, chatPeerId: peerId) && allowAuthor && effectiveAuthor != nil
+                    // Telepath: a shot (`telepathForceAuthorInfo`) heads every unmerged message as with bubbles.
+                    displayAuthorInfo = (chatMessageBubblelessHeadsRow(isMergedWithPrevious: mergedTop.merged, isChannelPostWithoutProfiles: isBubblelessChannelPost, chatPeerId: peerId) || (telepathForceAuthorInfo && !mergedTop.merged)) && allowAuthor && effectiveAuthor != nil
                 } else {
-                    displayAuthorInfo = !mergedTop.merged && allowAuthor && peerId.isGroupOrChannel && effectiveAuthor != nil
+                    displayAuthorInfo = !mergedTop.merged && allowAuthor && (peerId.isGroupOrChannel || telepathForceAuthorInfo) && effectiveAuthor != nil
                 }
                 if let forwardInfo = firstMessage.forwardInfo, forwardInfo.psaType != nil {
                     displayAuthorInfo = false
@@ -2008,7 +2053,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             if let channel = firstMessage.peers[firstMessage.id.peerId] as? TelegramChannel, case let .broadcast(info) = channel.info {
                 if isEphemeralMessage {
                     overrideEffectiveAuthor = true
-                } else if info.flags.contains(.messagesShouldHaveProfiles) && !item.presentationData.isPreview {
+                } else if (info.flags.contains(.messagesShouldHaveProfiles) && !item.presentationData.isPreview) || telepathForceAuthorInfo {
                     var allowAuthor = incoming
                     overrideEffectiveAuthor = true
                     
@@ -2021,7 +2066,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                         ignoreNameHiding = true
                     }
                     
-                    displayAuthorInfo = !mergedTop.merged && allowAuthor && peerId.isGroupOrChannel && effectiveAuthor != nil
+                    displayAuthorInfo = !mergedTop.merged && allowAuthor && (peerId.isGroupOrChannel || telepathForceAuthorInfo) && effectiveAuthor != nil
                     if let forwardInfo = firstMessage.forwardInfo, forwardInfo.psaType != nil {
                         displayAuthorInfo = false
                     }
@@ -2029,7 +2074,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             }
         
             if !peerId.isRepliesOrSavedMessages(accountPeerId: item.context.account.peerId) {
-                if peerId.isGroupOrChannel && effectiveAuthor != nil {
+                if (peerId.isGroupOrChannel || telepathForceAuthorInfo) && effectiveAuthor != nil {
                     var isBroadcastChannel = false
                     var isMonoForum = false
                     if let peer = firstMessage.peers[firstMessage.id.peerId] as? TelegramChannel {
@@ -2093,6 +2138,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             }
         }
         
+        // Telepath: a shot without userpics drops the avatar column too.
+        if firstMessage.attributes.contains(where: { $0 is TelepathShotHideAvatarMessageAttribute }) {
+            hasAvatar = false
+        }
         avatarInset = hasAvatar ? layoutConstants.avatarInset : 0.0
         if isSidePanelOpen {
             avatarInset = 0.0
@@ -2456,7 +2505,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 if firstMessage.associatedStories[attribute.storyId] == nil {
                     replyIsLoading = item.context.account.viewTracker.pendingMessageReferences.hasLoadingReferences(messageId: firstMessage.id)
                 }
-            } else if let attribute = attribute as? ReplyMarkupMessageAttribute, attribute.flags.contains(.inline), !attribute.rows.isEmpty && !isPreview {
+            } else if let attribute = attribute as? ReplyMarkupMessageAttribute, attribute.flags.contains(.inline), !attribute.rows.isEmpty && (!isPreview || item.presentationData.theme.theme.telepathShotShowsButtons) {
                 var isExtendedMedia = false
                 for media in firstMessage.media {
                     if let invoice = media as? TelegramMediaInvoice, let _ = invoice.extendedMedia {
@@ -2701,7 +2750,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         } else {
             bubbleReactions = ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
         }
-        if !bubbleReactions.reactions.isEmpty && !item.presentationData.isPreview {
+        if !bubbleReactions.reactions.isEmpty && (!item.presentationData.isPreview || item.presentationData.theme.theme.telepathShotShowsReactions) {
             if incoming {
                 bottomNodeMergeStatus = .Left
             } else {
@@ -2711,7 +2760,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         
         var currentCredibilityIcon: (EmojiStatusComponent.Content, UIColor?)?
         // Telepath
-        var telepathBadgeFileIds: [Int64] = []
+        // Telepath: by side, `.left` before the name and `.right` after it, each in the arranged order.
+        var telepathBadges: TelepathBadgesView.Split = .empty
         // The author's third-party verification icon, drawn left of the name. A channel's own posts carry no badges
         // beside its name (the chat header shows them), so it is the effective author's only.
         var authorVerificationIconFileId: Int64?
@@ -2750,7 +2800,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             }
             
             if inlineBotNameString == nil && (ignoreForward || !hasForwardLikeContent) && replyMessage == nil && replyForward == nil && replyStory == nil && !replyIsLoading {
-                if let first = contentPropertiesAndLayouts.first, first.1.hidesSimpleAuthorHeader && !ignoreNameHiding {
+                // Telepath: a shot names the sender of media too (`telepathForceAuthorInfo`).
+                if let first = contentPropertiesAndLayouts.first, first.1.hidesSimpleAuthorHeader && !ignoreNameHiding && !telepathForceAuthorInfo {
                     if let author = firstMessage.author as? TelegramChannel, case .group = author.info, author.id == firstMessage.id.peerId, !incoming {
                     } else {
                         initialDisplayHeader = false
@@ -2799,7 +2850,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             // The host draws the author line (a feed row).
             displayAuthorInfo = false
         }
-        if initialDisplayHeader && displayAuthorInfo {
+        // Telepath: see `PresentationTheme.telepathShotHidesAuthorNames`.
+        if initialDisplayHeader && displayAuthorInfo && !item.presentationData.theme.theme.telepathShotHidesAuthorNames {
             if let peer = firstMessage.peers[firstMessage.id.peerId] as? TelegramChannel, case .broadcast = peer.info, item.content.firstMessage.adAttribute == nil, !overrideEffectiveAuthor {
                 authorNameString = EnginePeer(peer).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
                 
@@ -2820,8 +2872,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 // a broadcast channel's own posts above.
                 if effectiveAuthor.id != item.message.id.peerId {
                     authorVerificationIconFileId = effectiveAuthor.verificationIconFileId
-                    // Telepath: the author's badges, after the name.
-                    telepathBadgeFileIds = TelepathBadgesView.fileIds(peer: EnginePeer(effectiveAuthor))
+                    // Telepath: the author's badges, on the sides they were placed on.
+                    telepathBadges = TelepathBadgesView.split(peer: EnginePeer(effectiveAuthor))
                 }
                 
                 let nameColors: PeerNameColors.Colors
@@ -3030,7 +3082,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     context: item.context,
                     presentationData: item.presentationData,
                     edited: edited && !item.presentationData.isPreview,
-                    impressionCount: !item.presentationData.isPreview ? viewCount : nil,
+                    impressionCount: (!item.presentationData.isPreview || item.presentationData.theme.theme.telepathShotShowsViews) ? viewCount : nil,
                     dateText: dateText,
                     type: statusType,
                     layoutInput: .standalone(reactionSettings: shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) ? ChatMessageDateAndStatusNode.StandaloneReactionSettings() : nil),
@@ -3049,7 +3101,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     hasAutoremove: message.isSelfExpiring,
                     canViewReactionList: canViewMessageReactionList(message: EngineMessage(message)),
                     animationCache: item.controllerInteraction.presentationContext.animationCache,
-                    animationRenderer: item.controllerInteraction.presentationContext.animationRenderer
+                    animationRenderer: item.controllerInteraction.presentationContext.animationRenderer,
+                    message: EngineMessage(message) // Telepath: "forward counts".
                 ))
                 
                 mosaicStatusSizeAndApply = statusSuggestedWidthAndContinue.1(statusSuggestedWidthAndContinue.0)
@@ -3187,8 +3240,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     }
                 }
                 // Telepath: the badges stand after the mark, so whatever follows it on the line follows them too.
-                if !telepathBadgeFileIds.isEmpty {
-                    credibilityIconWidth += 3.0 + TelepathBadgesView.width(count: telepathBadgeFileIds.count, iconSide: 20.0, spacing: 2.0)
+                if !telepathBadges.right.isEmpty {
+                    credibilityIconWidth += 3.0 + TelepathBadgesView.width(count: telepathBadges.right.count, iconSide: 20.0, spacing: 2.0)
                 }
                 
                 let rankBadgeSizeAndApply = rankBadgeLayout(TextNodeLayoutArguments(attributedString: rankBadgeString, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0, maximumNodeWidth - layoutConstants.text.bubbleInsets.left - layoutConstants.text.bubbleInsets.right), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
@@ -3224,7 +3277,11 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 
                 let closeButtonWidth: CGFloat = item.message.adAttribute != nil ? 18.0 : 0.0
                 
-                let verificationIconWidth = ChatMessageAuthorVerificationIcon.leadingWidth(iconSize: authorVerificationIcon != nil ? ChatMessageAuthorVerificationIcon.size : nil)
+                var verificationIconWidth = ChatMessageAuthorVerificationIcon.leadingWidth(iconSize: authorVerificationIcon != nil ? ChatMessageAuthorVerificationIcon.size : nil)
+                // Telepath: the `.left` badges stand before the name (and its verification icon), 3 pt from it.
+                if !telepathBadges.left.isEmpty {
+                    verificationIconWidth += TelepathBadgesView.width(count: telepathBadges.left.count, iconSide: 20.0, spacing: 2.0) + 3.0
+                }
                 
                 var nameAvatarSpaceWidth: CGFloat = 0.0
                 if hasTitleAvatar {
@@ -3250,7 +3307,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     // baseline. It is just the time: who signed a post and when a message was edited are at the top of
                     // its context menu. A post keeps its view count after it: an eye and a short number.
                     let dateFont = Font.regular(chatMessageBubblelessHeaderTimeFontSize(baseDisplaySize: item.presentationData.fontSize.baseDisplaySize))
-                    let timeText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(firstMessage), dateTimeFormat: item.presentationData.dateTimeFormat, nameDisplayOrder: item.presentationData.nameDisplayOrder, strings: item.presentationData.strings, format: item.presentationData.isPreview ? .full : .regular, associatedData: item.associatedData, ignoreAuthor: true)
+                    // Telepath: a shot without time (`telepathHideMessageStatus`) empties this time too.
+                    let timeText = item.presentationData.theme.theme.telepathHideMessageStatus ? "" : stringForMessageTimestampStatus(context: item.context, message: EngineMessage(firstMessage), dateTimeFormat: item.presentationData.dateTimeFormat, nameDisplayOrder: item.presentationData.nameDisplayOrder, strings: item.presentationData.strings, format: item.presentationData.isPreview ? .full : .regular, associatedData: item.associatedData, ignoreAuthor: true)
                     let dateLayout = bubblelessHeaderDateLayout ?? TextNode.asyncLayout(nil)
                     let dateSizeAndApply = dateLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: timeText, font: dateFont, textColor: messageTheme.secondaryTextColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0.0, maximumNodeWidth * 0.5), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
                     var rankSpace: CGFloat = 0.0
@@ -3263,7 +3321,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     
                     var views: (icon: UIImage, iconOrigin: CGPoint, size: CGSize, origin: CGPoint, apply: () -> TextNode)?
                     if let viewCount = firstMessage.attributes.first(where: { $0 is ViewCountMessageAttribute }) as? ViewCountMessageAttribute {
-                        let viewsText = compactNumericCountString(viewCount.count, decimalSeparator: item.presentationData.dateTimeFormat.decimalSeparator)
+                        // Telepath: "exact view counts".
+                        let viewsText = messageCounterString(viewCount.count, dateTimeFormat: item.presentationData.dateTimeFormat)
                         let viewsLayout = bubblelessHeaderViewsLayout ?? TextNode.asyncLayout(nil)
                         let viewsSizeAndApply = viewsLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: viewsText, font: dateFont, textColor: messageTheme.secondaryTextColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
                         let viewsIcon = PresentationResourcesChat.principalGraphics(theme: item.presentationData.theme.theme, wallpaper: item.presentationData.theme.wallpaper, bubbleCorners: item.presentationData.chatBubbleCorners).incomingDateAndStatusImpressionIcon
@@ -3404,7 +3463,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 hasReply = true
             }
                         
-            if !isInstantVideo && !bubblelessAuthorOnlyHeader, hasReply, (replyMessage != nil || replyForward != nil || replyStory != nil || isSummarized || replyIsLoading) {
+            if !hideReplyForSnapshot, !isInstantVideo && !bubblelessAuthorOnlyHeader, hasReply, (replyMessage != nil || replyForward != nil || replyStory != nil || isSummarized || replyIsLoading) {
                 if headerSize.height.isZero {
                     headerSize.height += 11.0
                 } else {
@@ -3674,7 +3733,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             actionButtonsFinalize = buttonsLayout
             
             lastNodeTopPosition = .None(.Both)
-        } else if let replyMarkup = replyMarkup, !item.presentationData.isPreview {
+        } else if let replyMarkup = replyMarkup, !item.presentationData.isPreview || item.presentationData.theme.theme.telepathShotShowsButtons {
             // A host that hides the bubble's background (the News feed) has no wallpaper under the buttons to draw
             // their plates from: they stand on glass capsules, as in a chat without bubbles.
             var buttonsBubbleCorners = item.presentationData.chatBubbleCorners
@@ -3721,7 +3780,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         }
         
         var reactionButtonsFinalize: ((CGFloat) -> (CGSize, (_ animation: ListViewItemUpdateAnimation) -> ChatMessageReactionButtonsNode))?
-        if !bubbleReactions.reactions.isEmpty && !item.presentationData.isPreview {
+        if !bubbleReactions.reactions.isEmpty && (!item.presentationData.isPreview || item.presentationData.theme.theme.telepathShotShowsReactions) {
             var centerAligned = false
             for media in item.message.media {
                 if let action = media as? TelegramMediaAction {
@@ -4343,7 +4402,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 authorNameColor: authorNameColor,
                 layoutConstants: layoutConstants,
                 currentCredibilityIcon: currentCredibilityIcon,
-                telepathBadgeFileIds: telepathBadgeFileIds,
+                telepathBadges: telepathBadges,
                 authorVerificationIcon: authorVerificationIcon,
                 rankBadgeNodeSizeApply: rankBadgeNodeSizeApply,
                 ephemeralBadgeNodeSizeApply: ephemeralBadgeNodeSizeApply,
@@ -4429,7 +4488,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         authorNameColor: UIColor?,
         layoutConstants: ChatMessageItemLayoutConstants,
         currentCredibilityIcon: (EmojiStatusComponent.Content, UIColor?)?,
-        telepathBadgeFileIds: [Int64],
+        telepathBadges: TelepathBadgesView.Split,
         authorVerificationIcon: EmojiStatusComponent.Content?,
         rankBadgeNodeSizeApply: (CGSize, () -> TextNode?, UIColor?),
         ephemeralBadgeNodeSizeApply: (CGSize, CGSize, () -> TextNode?),
@@ -4784,6 +4843,35 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 }
             }
             
+            // Telepath: the `.left` badges take the name's place and the verification icon and the name follow them; the
+            // layout pass kept their width in the line's leading width.
+            var telepathLeftBadgesFrame: CGRect?
+            if !telepathBadges.left.isEmpty {
+                let telepathLeftBadgesView: TelepathBadgesView
+                var animateTelepathLeftBadgesFrame = true
+                if let current = strongSelf.telepathLeftBadgesView {
+                    telepathLeftBadgesView = current
+                } else {
+                    animateTelepathLeftBadgesFrame = false
+                    telepathLeftBadgesView = TelepathBadgesView()
+                    strongSelf.telepathLeftBadgesView = telepathLeftBadgesView
+                    strongSelf.clippingNode.view.addSubview(telepathLeftBadgesView)
+                }
+                let leftBadgesColor = authorNameColor ?? item.presentationData.theme.theme.chat.message.outgoing.accentTextColor
+                let leftBadgesSize = telepathLeftBadgesView.update(context: item.context, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadges.left, iconSide: 20.0, spacing: 2.0, placeholderColor: incoming ? item.presentationData.theme.theme.chat.message.incoming.mediaPlaceholderColor : item.presentationData.theme.theme.chat.message.outgoing.mediaPlaceholderColor, themeColor: leftBadgesColor.withMultipliedAlpha(0.4), particleColor: leftBadgesColor, isVisibleForAnimations: strongSelf.visibilityStatus)
+                let leftBadgesFrame = CGRect(origin: CGPoint(x: nameNodeFrame.minX, y: nameNodeFrame.minY + floor((nameNodeFrame.height - leftBadgesSize.height) / 2.0)), size: leftBadgesSize)
+                telepathLeftBadgesFrame = leftBadgesFrame
+                if animateTelepathLeftBadgesFrame {
+                    animation.animator.updateFrame(layer: telepathLeftBadgesView.layer, frame: leftBadgesFrame, completion: nil)
+                } else {
+                    telepathLeftBadgesView.frame = leftBadgesFrame
+                }
+                nameNodeFrame = nameNodeFrame.offsetBy(dx: leftBadgesSize.width + 3.0, dy: 0.0)
+            } else if let telepathLeftBadgesView = strongSelf.telepathLeftBadgesView {
+                strongSelf.telepathLeftBadgesView = nil
+                telepathLeftBadgesView.removeFromSuperview()
+            }
+            
             var verificationIconFrame: CGRect?
             if let authorVerificationIcon {
                 let verificationIconView: ComponentHostView<Empty>
@@ -4863,6 +4951,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 if let verificationIconFrame {
                     bubblelessLiftHeaderParts.append(.widthOnly(verificationIconFrame))
                 }
+                // Telepath
+                if let telepathLeftBadgesFrame {
+                    bubblelessLiftHeaderParts.append(.widthOnly(telepathLeftBadgesFrame))
+                }
                 if let dateNode = strongSelf.bubblelessHeaderDateNode {
                     bubblelessLiftHeaderParts.append(.widthOnly(dateNode.frame))
                 }
@@ -4915,6 +5007,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             if let verificationIconFrame {
                 // The icon is part of the name's tap target.
                 nameHiglightFrame = CGRect(x: verificationIconFrame.minX, y: nameHiglightFrame.minY, width: nameHiglightFrame.maxX - verificationIconFrame.minX, height: nameHiglightFrame.height)
+            }
+            // Telepath: so are the badges before the name.
+            if let telepathLeftBadgesFrame {
+                nameHiglightFrame = CGRect(x: telepathLeftBadgesFrame.minX, y: nameHiglightFrame.minY, width: nameHiglightFrame.maxX - telepathLeftBadgesFrame.minX, height: nameHiglightFrame.height)
             }
             nameHighlightNode.frame = nameHiglightFrame.insetBy(dx: -2.0, dy: -1.0)
             nameButtonNode.frame = nameHiglightFrame.insetBy(dx: -2.0, dy: -3.0)
@@ -5012,8 +5108,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 strongSelf.credibilityHighlightNode = nil
             }
             
-            // Telepath: the author's badges, 3 pt after the mark (or the name).
-            if !telepathBadgeFileIds.isEmpty {
+            // Telepath: the author's `.right` badges, 3 pt after the mark (or the name).
+            if !telepathBadges.right.isEmpty {
                 let telepathBadgesView: TelepathBadgesView
                 var animateTelepathBadgesFrame = true
                 if let current = strongSelf.telepathBadgesView {
@@ -5024,7 +5120,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     strongSelf.telepathBadgesView = telepathBadgesView
                     strongSelf.clippingNode.view.addSubview(telepathBadgesView)
                 }
-                let badgesSize = telepathBadgesView.update(context: item.context, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadgeFileIds, iconSide: 20.0, spacing: 2.0, placeholderColor: incoming ? item.presentationData.theme.theme.chat.message.incoming.mediaPlaceholderColor : item.presentationData.theme.theme.chat.message.outgoing.mediaPlaceholderColor, themeColor: nameColor.withMultipliedAlpha(0.4), particleColor: nameColor, isVisibleForAnimations: strongSelf.visibilityStatus)
+                let badgesSize = telepathBadgesView.update(context: item.context, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer, fileIds: telepathBadges.right, iconSide: 20.0, spacing: 2.0, placeholderColor: incoming ? item.presentationData.theme.theme.chat.message.incoming.mediaPlaceholderColor : item.presentationData.theme.theme.chat.message.outgoing.mediaPlaceholderColor, themeColor: nameColor.withMultipliedAlpha(0.4), particleColor: nameColor, isVisibleForAnimations: strongSelf.visibilityStatus)
                 var badgesMinX = nameNode.frame.maxX + 3.0
                 if currentCredibilityIcon != nil, let credibilityIconView = strongSelf.credibilityIconView {
                     badgesMinX = credibilityIconView.frame.maxX + 3.0
@@ -5362,6 +5458,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             // Telepath
             strongSelf.telepathBadgesView?.removeFromSuperview()
             strongSelf.telepathBadgesView = nil
+            strongSelf.telepathLeftBadgesView?.removeFromSuperview()
+            strongSelf.telepathLeftBadgesView = nil
             strongSelf.credibilityButtonNode?.removeFromSupernode()
             strongSelf.credibilityButtonNode = nil
             strongSelf.credibilityHighlightNode?.removeFromSupernode()
@@ -5642,6 +5740,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     }
                     
                     if strongSelf.contentContainers.count < 2 {
+                        return false
+                    }
+                    // Telepath: no message menu in the shot editor.
+                    if let item = strongSelf.item, item.controllerInteraction.isTelepathShotEditor {
                         return false
                     }
                     
@@ -6759,6 +6861,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                         // Telepath: a triple tap sets the triple-tap reaction; with reactions hidden a double tap sets none.
                         if recognizer.lastRecognizedTripleTap, let reaction = telepathTripleTapReaction(message: EngineMessage(openContextMenu.tapMessage), accountPeerId: item.context.account.peerId) {
                             item.controllerInteraction.updateMessageReaction(openContextMenu.tapMessage, .reaction(reaction), false, nil)
+                        } else if !recognizer.lastRecognizedTripleTap, TelepathFlags.doubleTapToEditMessages, !openContextMenu.tapMessage.effectivelyIncoming(item.context.account.peerId), let startMessageEdit = item.controllerInteraction.telepathStartMessageEdit, item.controllerInteraction.canEditMessageRichText(openContextMenu.tapMessage) {
+                            // Telepath: "double-tap to edit messages".
+                            startMessageEdit(openContextMenu.tapMessage)
                         } else if canAddMessageReactions(message: EngineMessage(openContextMenu.tapMessage)) && !TelepathFlags.hideReactions {
                             item.controllerInteraction.updateMessageReaction(openContextMenu.tapMessage, .default, false, nil)
                         } else {
@@ -6766,11 +6871,17 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                         }
                     }
                 } else if case .tap = gesture {
-                    item.controllerInteraction.clickThroughMessage(self.view, location)
+                    // Telepath: "open menu on tap".
+                    if !self.telepathOpenContextMenuOnTap(location: location) {
+                        item.controllerInteraction.clickThroughMessage(self.view, location)
+                    }
                 } else if case .doubleTap = gesture {
                     // Telepath: triple-tap reaction, and no double-tap reaction with reactions hidden.
                     if recognizer.lastRecognizedTripleTap, let reaction = telepathTripleTapReaction(message: EngineMessage(item.message), accountPeerId: item.context.account.peerId) {
                         item.controllerInteraction.updateMessageReaction(item.message, .reaction(reaction), false, nil)
+                    } else if !recognizer.lastRecognizedTripleTap, TelepathFlags.doubleTapToEditMessages, !item.message.effectivelyIncoming(item.context.account.peerId), let startMessageEdit = item.controllerInteraction.telepathStartMessageEdit, item.controllerInteraction.canEditMessageRichText(item.message) {
+                        // Telepath: "double-tap to edit messages".
+                        startMessageEdit(item.message)
                     } else if canAddMessageReactions(message: EngineMessage(item.message)) && !TelepathFlags.hideReactions {
                         item.controllerInteraction.updateMessageReaction(item.message, .default, false, nil)
                     }
@@ -6779,6 +6890,48 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         default:
             break
         }
+    }
+    
+    // Telepath: "open menu on tap". a tap the bubble resolved to no action of its own (where it would only click
+    // through) opens the menu a long press at the same point opens. everything that acts on a tap keeps it: links,
+    // mentions, buttons, the reply and forward headers and names resolve to an action in `gestureRecognized`, and what
+    // resolves to none but is handled elsewhere (a photo's own tap recognizer, a play button, a spoiler, a collapsible
+    // quote) is asked through `telepathHandlesTapItself`. the tap arrives after the double-tap wait, so a double tap
+    // still reacts.
+    private func telepathOpenContextMenuOnTap(location: CGPoint) -> Bool {
+        guard TelepathFlags.openMessageMenuOnTap, let item = self.item else {
+            return false
+        }
+        if self.selectionNode != nil || item.controllerInteraction.tapMessage != nil || item.controllerInteraction.focusedPollAddOptionMessageId != nil || item.controllerInteraction.isTelepathShotEditor || item.presentationData.isPreview {
+            return false
+        }
+        if let subject = item.associatedData.subject, case .messageOptions = subject {
+            return false
+        }
+        if !self.backgroundNode.frame.contains(location) {
+            return false
+        }
+        for contentNode in self.contentNodes {
+            let convertedLocation = self.view.convert(location, to: contentNode.view)
+            if contentNode.bounds.contains(convertedLocation), contentNode.telepathHandlesTapItself(at: convertedLocation) {
+                return false
+            }
+        }
+        guard let action = self.gestureRecognized(gesture: .longTap, location: location, recognizer: nil), case let .openContextMenu(openContextMenu) = action else {
+            return false
+        }
+        // The same message the long press picks.
+        var tapMessage = openContextMenu.tapMessage
+        if openContextMenu.selectAll, case let .group(messages) = item.content, tapMessage.text.isEmpty {
+            for message in messages {
+                if !message.0.text.isEmpty {
+                    tapMessage = message.0
+                    break
+                }
+            }
+        }
+        item.controllerInteraction.openMessageContextMenu(tapMessage, openContextMenu.selectAll, self, openContextMenu.subFrame, nil, nil)
+        return true
     }
     
     private func gestureRecognized(gesture: TapLongTapOrDoubleTapGesture, location: CGPoint, recognizer: TapLongTapOrDoubleTapGestureRecognizer?) -> InternalBubbleTapAction? {
@@ -8360,7 +8513,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                             switch currentSwipeAction {
                             case .none:
                                 break
-                            case .reply:
+                            case .reply, .removeFromShot: // Telepath: the shot sheet's swipe goes through setupReply too.
                                 item.controllerInteraction.setupReply(item.message.id)
                             }
                         }

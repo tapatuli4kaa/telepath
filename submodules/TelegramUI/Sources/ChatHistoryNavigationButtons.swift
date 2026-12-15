@@ -5,6 +5,7 @@ import Display
 import AsyncDisplayKit
 import TelegramPresentationData
 import WallpaperBackgroundNode
+import TelegramCore
 
 final class ChatHistoryNavigationButtons: ASDisplayNode {
     struct ButtonState: Equatable {
@@ -73,16 +74,28 @@ final class ChatHistoryNavigationButtons: ASDisplayNode {
         }
     }
     
+    // Telepath: with mention or reaction notifications hidden (telepath ▸ messages ▸ hide notifications), the counts
+    // still arrive but the buttons behave as if nothing were unseen.
+    private var effectiveMentionCount: Int32 {
+        return TelepathFlags.effectiveHideMentionNotifications ? 0 : self.mentionCount
+    }
+
+    private var effectiveReactionsCount: Int32 {
+        return TelepathFlags.effectiveHideReactionNotifications ? 0 : self.reactionsCount
+    }
+
     var mentionCount: Int32 = 0 {
         didSet {
-            if self.mentionCount != 0 {
-                self.mentionsButton.badge = compactNumericCountString(Int(self.mentionCount), decimalSeparator: self.dateTimeFormat.decimalSeparator)
+            let count = self.effectiveMentionCount // Telepath
+            if count != 0 {
+                self.mentionsButton.badge = compactNumericCountString(Int(count), decimalSeparator: self.dateTimeFormat.decimalSeparator)
             } else {
                 self.mentionsButton.badge = ""
             }
             self.updateAccessibility()
             
-            if (oldValue != 0) != (self.mentionCount != 0) {
+            let previousCount = TelepathFlags.effectiveHideMentionNotifications ? 0 : oldValue // Telepath
+            if (previousCount != 0) != (count != 0) {
                 let _ = self.updateLayout(transition: .animated(duration: 0.3, curve: .spring))
             }
         }
@@ -90,14 +103,16 @@ final class ChatHistoryNavigationButtons: ASDisplayNode {
     
     var reactionsCount: Int32 = 0 {
         didSet {
-            if self.reactionsCount != 0 {
-                self.reactionsButton.badge = compactNumericCountString(Int(self.reactionsCount), decimalSeparator: self.dateTimeFormat.decimalSeparator)
+            let count = self.effectiveReactionsCount // Telepath
+            if count != 0 {
+                self.reactionsButton.badge = compactNumericCountString(Int(count), decimalSeparator: self.dateTimeFormat.decimalSeparator)
             } else {
                 self.reactionsButton.badge = ""
             }
             self.updateAccessibility()
             
-            if (oldValue != 0) != (self.reactionsCount != 0) {
+            let previousCount = TelepathFlags.effectiveHideReactionNotifications ? 0 : oldValue // Telepath
+            if (previousCount != 0) != (count != 0) {
                 let _ = self.updateLayout(transition: .animated(duration: 0.3, curve: .spring))
             }
         }
@@ -288,7 +303,7 @@ final class ChatHistoryNavigationButtons: ASDisplayNode {
             transition.updateTransformScale(node: self.upButton, scale: 0.2)
         }
         
-        if self.mentionCount != 0 {
+        if self.effectiveMentionCount != 0 { // Telepath
             reactionsOffset += buttonSize.height + 12.0
             
             self.mentionsButton.isHidden = false
@@ -304,7 +319,7 @@ final class ChatHistoryNavigationButtons: ASDisplayNode {
             transition.updateTransformScale(node: self.mentionsButton, scale: 0.2)
         }
         
-        if self.reactionsCount != 0 {
+        if self.effectiveReactionsCount != 0 { // Telepath
             pollVotesOffset += buttonSize.height + 12.0
             self.reactionsButton.isHidden = false
             transition.updateAlpha(node: self.reactionsButton, alpha: 1.0)

@@ -125,13 +125,15 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                     return .single([])
                 }
                 
-                return context.engine.data.get(
+                // Telepath: the unseen mention and reaction counts, for the read actions.
+                return combineLatest(context.engine.data.get(
                     TelegramEngine.EngineData.Item.Peer.IsContact(id: peer.id),
                     TelegramEngine.EngineData.Item.Peer.NotificationSettings(id: peer.id),
                     TelegramEngine.EngineData.Item.NotificationSettings.Global(),
                     TelegramEngine.EngineData.Item.Messages.PeerReadCounters(id: peer.id)
-                )
-                |> map { [weak chatListController] isContact, notificationSettings, globalNotificationSettings, readCounters -> [ContextMenuItem] in
+                ), telepathChatListUnseenCounts(context: context, peerId: peer.id))
+                |> map { [weak chatListController] data, telepathUnseenCounts -> [ContextMenuItem] in
+                    let (isContact, notificationSettings, globalNotificationSettings, readCounters) = data
                     if promoInfo != nil {
                         return []
                     }
@@ -385,6 +387,11 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                                     })))
                                 }
                             }
+                        }
+
+                        // Telepath: "read mentions" and "read reactions" (telepath ▸ messages ▸ read actions).
+                        if !isCommunity, case .chatList = source {
+                            items.append(contentsOf: telepathChatListReadActionItems(context: context, peerId: peerId, unseenMentionCount: telepathUnseenCounts.mentions, unseenReactionCount: telepathUnseenCounts.reactions))
                         }
                         
                         let archiveEnabled = !isSavedMessages && peerId != EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(777000)) && peerId == context.account.peerId

@@ -278,7 +278,8 @@ public class ChatMessageActionBubbleContentNode: ChatMessageBubbleContentNode {
                     
                     switch suggestedPost {
                     case let .approved(timestamp, amount):
-                        let timeString = humanReadableStringForTimestamp(strings: item.presentationData.strings, dateTimeFormat: item.presentationData.dateTimeFormat, timestamp: timestamp ?? 0, alwaysShowTime: true, allowYesterday: false, format: HumanReadableStringFormat(
+                        // Telepath: a time someone picked, never with seconds ("seconds in times").
+                        let timeString = humanReadableStringForTimestamp(strings: item.presentationData.strings, dateTimeFormat: item.presentationData.dateTimeFormat, timestamp: timestamp ?? 0, alwaysShowTime: true, allowYesterday: false, withSeconds: false, format: HumanReadableStringFormat(
                             dateFormatString: { value in
                                 return PresentationStrings.FormattedString(string: item.presentationData.strings.SuggestPost_SetTimeFormat_Date(value).string.lowercased(), ranges: [])
                             },

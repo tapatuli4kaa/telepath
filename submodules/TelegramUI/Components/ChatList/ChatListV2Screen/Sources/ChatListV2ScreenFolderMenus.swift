@@ -29,8 +29,9 @@ extension ChatListV2Screen {
             self.context.engine.data.get(
                 TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: true)
             ),
-            filterPeersAreMuted
-        ).startStandalone(next: { [weak self] filters, premiumLimits, filterPeersAreMuted in
+            filterPeersAreMuted,
+            telepathAllChatsHaveUnread(context: context, isAllChatsTab: id == nil) // Telepath
+        ).startStandalone(next: { [weak self] filters, premiumLimits, filterPeersAreMuted, telepathHasUnread in
             guard let self else {
                 return
             }
@@ -293,6 +294,11 @@ extension ChatListV2Screen {
                         self.openFilterSettings()
                     })
                 })))
+                // Telepath: "read all" on the all chats tab (telepath ▸ messages ▸ read actions); folder tabs have it
+                // already.
+                if telepathHasUnread {
+                    items.append(telepathReadAllChatsContextItem(context: self.context, title: self.presentationData.strings.ChatList_ReadAll))
+                }
                 
                 if !self.isUnreadOnly {
                     items.append(self.showUnreadContextMenuItem(id: .all))

@@ -15,6 +15,7 @@ import AlertComponent
 import WalletContext
 import WalletSendScreen
 import PeerInfoData
+import TelepathChatExport
 
 extension PeerInfoScreenNode {
     func performButtonAction(key: PeerInfoHeaderButtonKey, buttonNode: PeerInfoHeaderButtonNode?, gesture: ContextGesture?) {
@@ -1277,6 +1278,40 @@ extension PeerInfoScreenNode {
                             })))
                         }
                     }
+                }
+                
+                // Telepath: chat export, first in the menu; not for a secret chat, whose history is not on the server.
+                if TelepathFlags.chatExport, let exportPeerId = strongSelf.chatLocation.peerId ?? data.peer?.id, exportPeerId.namespace != Namespaces.Peer.SecretChat {
+                    var exportItems: [ContextMenuItem] = []
+                    exportItems.append(.action(ContextMenuActionItem(text: telepathChatExportMenuTitle(peer: peer, strings: presentationData.strings), icon: { theme in
+                        return telepathChatExportMenuIcon(theme)
+                    }, action: { [weak self] _, f in
+                        f(.dismissWithoutContent)
+                        guard let self, let peer = self.data?.peer, let controller = self.controller else {
+                            return
+                        }
+                        let peerTitle = peer.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder)
+                        telepathPresentChatExport(
+                            context: self.context,
+                            peerId: exportPeerId,
+                            peer: peer,
+                            peerTitle: peerTitle,
+                            threadId: self.chatLocation.threadId,
+                            controller: controller,
+                            navigationController: controller.navigationController as? NavigationController,
+                            exportStarted: { [weak self] in
+                                // the chat shows the export's progress at its top.
+                                guard let self, let navigationController = self.controller?.navigationController as? NavigationController, let peer = self.data?.peer else {
+                                    return
+                                }
+                                self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: self.context, chatLocation: .peer(peer), keepStack: .default))
+                            }
+                        )
+                    })))
+                    if !items.isEmpty {
+                        exportItems.append(.separator)
+                    }
+                    items.insert(contentsOf: exportItems, at: 0)
                 }
                 
                 return .single(items)

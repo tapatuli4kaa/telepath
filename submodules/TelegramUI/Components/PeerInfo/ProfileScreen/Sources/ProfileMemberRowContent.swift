@@ -175,12 +175,9 @@ final class ProfileMemberRowContent: ProfileInfoRowCustomContent {
             height = .generic
             text = .none
             synchronousLoads = true
-        } else if TelepathSettings.showJoinDates, case let .channelMember(participant, _) = state.member, let joinedAt = telepathMemberListJoinTimestamp(participant: participant.participant, enclosingPeer: state.enclosingPeer) {
-            // Telepath: when the member joined (the creator on the chat's creation date), instead of the presence line, as the
-            // classic list (`PeerInfoScreenMemberItem`) shows it: "today 14:22", no word before the time; a channel's list
-            // says "subscribed", a group's says "joined".
-            text = .text(telepathMemberListJoinedText(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: joinedAt, enclosingPeer: state.enclosingPeer), .secondary)
         }
+        // telepath: no join dates in a group's own member list, as in the classic one (`PeerInfoScreenMemberItem`): they
+        // show in the member list of the group's management screen and in a member's profile opened from the group.
         let item: ItemListPeerItem
         if let itemContext = state.itemContext {
             let interaction = state.itemInteraction

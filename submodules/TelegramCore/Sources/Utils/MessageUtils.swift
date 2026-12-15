@@ -515,6 +515,10 @@ func locallyRenderedMessage(message: StoreMessage, peers: AccumulatedPeers, asso
 
 public extension Message {
     func effectivelyIncoming(_ accountPeerId: PeerId) -> Bool {
+        // Telepath: a shot's copy of an own message drawn as incoming ("own messages as incoming").
+        if self.flags.contains(.Incoming), self.attributes.contains(where: { ($0 as? TelepathShotIncomingMessageAttribute)?.isPreview == true }) {
+            return true
+        }
         if self.id.peerId == accountPeerId {
             if let sourceAuthorInfo = self.sourceAuthorInfo {
                 if sourceAuthorInfo.originalOutgoing {

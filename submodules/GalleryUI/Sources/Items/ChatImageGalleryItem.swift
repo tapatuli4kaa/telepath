@@ -814,6 +814,17 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
             }
             return items
         }
+        // Telepath: the media origin row (messages ▸ show media origin), appended as a further step so the menu's own
+        // body is untouched and the file read stays off the path that builds the actions.
+        |> mapToSignal { [weak self] items -> Signal<[ContextMenuItem], NoError> in
+            guard let self else {
+                return .single(items)
+            }
+            return telepathMediaOriginMenuItems(context: self.context, message: self.message, mediaSubject: self.mediaSubject)
+            |> map { originItems -> [ContextMenuItem] in
+                return items + originItems
+            }
+        }
     }
     
     private func openMoreMenu(sourceNode: ASDisplayNode, gesture: ContextGesture?) {

@@ -185,11 +185,18 @@ private func chatForwardOptions(selfController: ChatControllerImpl, sourceView: 
         messagesCount = .single(1)
     }
     
+    // Telepath: "edit text when forwarding": the message whose text the composer holds, if any.
+    let editedForwardMessageId = selfController.presentationInterfaceStatePromise.get()
+    |> map { state -> EngineMessage.Id? in
+        return state.interfaceState.forwardOptionsState?.telepathEditsText(forwardMessageIds: state.interfaceState.forwardMessageIds)
+    }
+    |> distinctUntilChanged
+    
     let isPremium = selfController.context.isPremium
     let accountPeerId = selfController.context.account.peerId
-    let items = combineLatest(forwardOptions, selfController.context.account.postbox.messagesAtIds(messageIds), messagesCount)
+    let items = combineLatest(forwardOptions, selfController.context.account.postbox.messagesAtIds(messageIds), messagesCount, editedForwardMessageId)
     |> deliverOnMainQueue
-    |> map { [weak selfController] forwardOptions, messages, messagesCount -> [ContextMenuItem] in
+    |> map { [weak selfController] forwardOptions, messages, messagesCount, editedForwardMessageId -> [ContextMenuItem] in
         guard let selfController else {
             return []
         }
@@ -251,6 +258,8 @@ private func chatForwardOptions(selfController: ChatControllerImpl, sourceView: 
         }
         let hideNames = forwardOptions.hideNames
         let hideCaptions = forwardOptions.hideCaptions
+        // Telepath: the composer holds an edited copy of a forwarded message's text.
+        let isEditingText = editedForwardMessageId != nil
         
         if canHideNames {
             items.append(.action(ContextMenuActionItem(text: hideNames ? (uniquePeerIds.count == 1 ? presentationData.strings.Conversation_ForwardOptions_ShowSendersName : presentationData.strings.Conversation_ForwardOptions_ShowSendersNames) : (uniquePeerIds.count == 1 ? presentationData.strings.Conversation_ForwardOptions_HideSendersName : presentationData.strings.Conversation_ForwardOptions_HideSendersNames), textColor: hideNamesEnabled ? .primary : .disabled, icon: { _ in
@@ -258,6 +267,12 @@ private func chatForwardOptions(selfController: ChatControllerImpl, sourceView: 
             }, iconAnimation: ContextMenuActionItem.IconAnimation(
                 name: !hideNames ? "message_preview_person_on" : "message_preview_person_off"
             ), action: !hideNamesEnabled ? nil : { [weak selfController] _, f in
+                if isEditingText {
+                    // Telepath: the edited text can only go out as a new message: showing the sender means forwarding
+                    // the original again.
+                    selfController?.telepathEndForwardTextEditing(showSenderNames: true)
+                    return
+                }
                 selfController?.interfaceInteraction?.updateForwardOptionsState({ current in
                     var updated = current
                     if hideNames {
@@ -273,7 +288,60 @@ private func chatForwardOptions(selfController: ChatControllerImpl, sourceView: 
             })))
         }
         
-        if hasCaptions && !hasPaid {
+        // Telepath: "edit text when forwarding", for any forward. The edited message goes out as a new message and the
+        // rest are forwarded without their sender; with several messages that have text, a submenu asks which one.
+        if isEditingText {
+            items.append(.action(ContextMenuActionItem(text: TelepathStrings(presentationData.strings).forwardRestoreOriginalText, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Pencil"), color: theme.contextMenu.primaryColor)
+            }, action: { [weak selfController] _, f in
+                selfController?.telepathEndForwardTextEditing(showSenderNames: false)
+                f(.default)
+            })))
+        } else if TelepathFlags.editTextWhenForwarding, !hasPaid {
+            let engineMessages = messages.map { EngineMessage($0) }
+            let candidates = telepathForwardTextEditCandidates(messages: engineMessages, destinationPeerId: peerId)
+            let beginEditing: (TelepathForwardTextEditContent) -> Void = { [weak selfController] content in
+                guard let selfController, let plan = telepathForwardTextEditPlan(content: content, messages: engineMessages, destinationPeerId: peerId) else {
+                    return
+                }
+                selfController.telepathBeginForwardTextEditing(plan)
+            }
+            let editTextTitle = TelepathStrings(presentationData.strings).forwardEditText
+            if candidates.count == 1, let candidate = candidates.first {
+                items.append(.action(ContextMenuActionItem(text: editTextTitle, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Pencil"), color: theme.contextMenu.primaryColor)
+                }, action: { _, f in
+                    f(.default)
+                    beginEditing(candidate)
+                })))
+            } else if candidates.count > 1 {
+                items.append(.action(ContextMenuActionItem(text: editTextTitle, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Pencil"), color: theme.contextMenu.primaryColor)
+                }, action: { c, _ in
+                    var subItems: [ContextMenuItem] = []
+                    subItems.append(.action(ContextMenuActionItem(text: presentationData.strings.Common_Back, icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.contextMenu.primaryColor)
+                    }, iconPosition: .left, action: { c, _ in
+                        c?.popItems()
+                    })))
+                    subItems.append(.separator)
+                    for candidate in candidates {
+                        // the message's first line, as the forward panel previews it.
+                        let text = candidate.inputState.inputText.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let firstLine = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+                        subItems.append(.action(ContextMenuActionItem(text: firstLine, icon: { _ in
+                            return nil
+                        }, action: { _, f in
+                            f(.default)
+                            beginEditing(candidate)
+                        })))
+                    }
+                    c?.pushItems(items: .single(ContextController.Items(content: .list(subItems))))
+                })))
+            }
+        }
+        
+        if hasCaptions && !hasPaid && !isEditingText {
             items.append(.action(ContextMenuActionItem(text: hideCaptions ? presentationData.strings.Conversation_ForwardOptions_ShowCaption : presentationData.strings.Conversation_ForwardOptions_HideCaption, icon: { _ in
                 return nil
             }, iconAnimation: ContextMenuActionItem.IconAnimation(

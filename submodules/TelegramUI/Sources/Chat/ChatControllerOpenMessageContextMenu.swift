@@ -332,7 +332,19 @@ extension ChatControllerImpl {
                 }
                 
                 let isSecret = self.presentationInterfaceState.copyProtectionEnabled || self.presentationInterfaceState.myCopyProtectionEnabled || self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat
-                let controller = makeContextController(presentationData: self.presentationData, source: source, items: .single(actions), recognizer: recognizer, gesture: gesture, disableScreenshots: isSecret, hideReactionPanelTail: hideReactionPanelTail)
+                // Telepath: "show voice origin" adds a row naming the client that recorded a voice message or round video,
+                // once the file is read; the menu opens at once without it.
+                let telepathActions = actions
+                let telepathActionsSignal: Signal<ContextController.Items, NoError> = telepathVoiceOriginMenuItems(context: self.context, message: message, strings: TelepathStrings(self.presentationData.strings))
+                |> deliverOnMainQueue
+                |> map { originItems -> ContextController.Items in
+                    var updatedActions = telepathActions
+                    if !originItems.isEmpty, case let .list(items) = updatedActions.content {
+                        updatedActions.content = .list(items + originItems)
+                    }
+                    return updatedActions
+                }
+                let controller = makeContextController(presentationData: self.presentationData, source: source, items: telepathActionsSignal, recognizer: recognizer, gesture: gesture, disableScreenshots: isSecret, hideReactionPanelTail: hideReactionPanelTail)
                 controller.dismissed = { [weak self] in
                     self?.canReadHistory.set(true)
                 }

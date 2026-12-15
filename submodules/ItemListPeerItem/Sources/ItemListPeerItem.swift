@@ -330,6 +330,9 @@ public final class ItemListPeerItem: ListViewItem, ItemListItem, ItemListRevealO
             public let animationRenderer: MultiAnimationRenderer
             public let isPremiumDisabled: Bool
             public let resolveInlineStickers: ([Int64]) -> Signal<[Int64: TelegramMediaFile], NoError>
+            /// Telepath: the context that draws the peer's badges (their custom emoji), when the row shows them: settings'
+            /// other accounts pass the current account's context, since the badges belong to no account in particular.
+            public let telepathBadgesContext: AccountContext?
 
             public init(
                 accountPeerId: EnginePeer.Id,
@@ -337,7 +340,8 @@ public final class ItemListPeerItem: ListViewItem, ItemListItem, ItemListRevealO
                 animationCache: AnimationCache,
                 animationRenderer: MultiAnimationRenderer,
                 isPremiumDisabled: Bool,
-                resolveInlineStickers: @escaping ([Int64]) -> Signal<[Int64: TelegramMediaFile], NoError>
+                resolveInlineStickers: @escaping ([Int64]) -> Signal<[Int64: TelegramMediaFile], NoError>,
+                telepathBadgesContext: AccountContext? = nil
             ) {
                 self.accountPeerId = accountPeerId
                 self.engine = engine
@@ -345,6 +349,7 @@ public final class ItemListPeerItem: ListViewItem, ItemListItem, ItemListRevealO
                 self.animationRenderer = animationRenderer
                 self.isPremiumDisabled = isPremiumDisabled
                 self.resolveInlineStickers = resolveInlineStickers
+                self.telepathBadgesContext = telepathBadgesContext
             }
         }
         
@@ -1030,6 +1035,10 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
             if case .threatSelfAsSaved = item.aliasHandling, item.peer.id == item.context.accountPeerId {
             } else if case let .account(accountContext) = item.context {
                 telepathBadgesContext = accountContext
+                telepathBadges = TelepathBadgesView.split(peer: item.peer)
+            } else if case let .custom(custom) = item.context, let badgesContext = custom.telepathBadgesContext {
+                // Telepath: a row on another account's engine (settings' accounts list) that was given a context for them.
+                telepathBadgesContext = badgesContext
                 telepathBadges = TelepathBadgesView.split(peer: item.peer)
             }
 

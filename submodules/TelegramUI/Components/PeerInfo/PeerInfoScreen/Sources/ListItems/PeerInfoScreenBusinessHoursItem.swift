@@ -372,7 +372,8 @@ private final class PeerInfoScreenBusinessHoursItemNode: PeerInfoScreenItemNode 
                         let openDate = currentDate.addingTimeInterval(Double(openInMinutes * 60))
                         let openTimestamp = Int32(openDate.timeIntervalSince1970) + Int32(currentCalendar.timeZone.secondsFromGMT() - TimeZone.current.secondsFromGMT())
                         
-                        let dateText = humanReadableStringForTimestamp(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: openTimestamp, alwaysShowTime: true, allowYesterday: false, format: HumanReadableStringFormat(
+                        // Telepath: a time someone picked, never with seconds ("seconds in times").
+                        let dateText = humanReadableStringForTimestamp(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, timestamp: openTimestamp, alwaysShowTime: true, allowYesterday: false, withSeconds: false, format: HumanReadableStringFormat(
                             dateFormatString: { value in
                                 let text = PresentationStrings.FormattedString(string: presentationData.strings.Chat_MessageSeenTimestamp_Date(value).string, ranges: [])
                                 return presentationData.strings.PeerInfo_BusinessHours_StatusOpensOnDate(text.string)

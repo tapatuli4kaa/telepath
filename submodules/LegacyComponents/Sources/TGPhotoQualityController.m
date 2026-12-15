@@ -95,6 +95,8 @@ const NSTimeInterval TGPhotoQualityPreviewDuration = 15.0f;
                 value = [presetValue integerValue];
             else
                 value = TGMediaVideoConversionPresetCompressedMedium;
+            // Telepath: send media in hd lifts the default preset the slider starts at.
+            value = TGMediaVideoPresetForHighQualitySetting((TGMediaVideoConversionPreset)value);
         }
         
         _disposable = [[SMetaDisposable alloc] init];

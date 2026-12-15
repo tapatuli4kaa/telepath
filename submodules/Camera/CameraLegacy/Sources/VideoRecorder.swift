@@ -5,6 +5,8 @@ import Camera
 import CoreImage
 import SwiftSignalKit
 import TelegramCore
+// Telepath: the voice effects of round videos.
+import TelepathAudioPitch
 
 private extension CMSampleBuffer {
     var endTime: CMTime {
@@ -40,6 +42,9 @@ private final class VideoRecorderImpl {
     private var savedTransitionImage = false
     
     private var pendingAudioSampleBuffers: [CMSampleBuffer] = []
+    
+    // Telepath: custom pitch and autotune of a round video, one processor for the whole recording.
+    private let telepathPitchProcessor = TelepathPitchProcessor()
     
     private var _duration = Atomic<CMTime>(value: .zero)
     var duration: CMTime {
@@ -266,6 +271,18 @@ private final class VideoRecorderImpl {
             
             guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer), CMFormatDescriptionGetMediaType(formatDescription) == kCMMediaType_Audio else {
                 return
+            }
+
+            // Telepath: custom pitch and autotune change a round video's captured pcm on its way to the writer, before
+            // the buffer is queued, so a pending buffer is never changed twice.
+            if self.configuration.appliesVoiceEffects {
+                self.telepathPitchProcessor.process(
+                    sampleBuffer: sampleBuffer,
+                    pitch: TelepathFlags.effectiveVoicePitch,
+                    autoTuneKey: TelepathFlags.voiceAutoTuneKey,
+                    autoTuneScale: TelepathFlags.voiceAutoTuneScale,
+                    autoTuneStrength: TelepathFlags.effectiveVoiceAutoTuneStrength
+                )
             }
             
             var failed = false
@@ -543,10 +560,13 @@ final class VideoRecorder {
     struct Configuration {
         var videoSettings: [String: Any]
         var audioSettings: [String: Any]
+        // Telepath: the recording is a round video, which gets the voice effects (custom pitch, autotune).
+        var appliesVoiceEffects: Bool
 
-        init(videoSettings: [String: Any], audioSettings: [String: Any]) {
+        init(videoSettings: [String: Any], audioSettings: [String: Any], appliesVoiceEffects: Bool = false) {
             self.videoSettings = videoSettings
             self.audioSettings = audioSettings
+            self.appliesVoiceEffects = appliesVoiceEffects
         }
 
         var hasAudio: Bool {

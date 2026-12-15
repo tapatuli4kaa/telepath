@@ -4082,7 +4082,9 @@ final class ProfileScreenComponent: Component {
         /// The other buttons dim while the menu is open, as today's header does.
         private func presentButtonMenu(_ entries: [ProfileMenuEntry], kind: ProfileButtonKind, view: UIView, gesture: ContextGesture?, controller: ProfileScreen) {
             self.buttonsView.setHighlighted(kind)
-            controller.menuPresenter.present(entries, anchor: .button(view), gesture: gesture, dismissed: { [weak self] in
+            // Telepath: chat export leads the ⋯ menu.
+            let leadingItems = kind == .more ? telepathProfileExportMenuItems(environment: controller.actionRouter.environment) : []
+            controller.menuPresenter.present(entries, leadingItems: leadingItems, anchor: .button(view), gesture: gesture, dismissed: { [weak self] in
                 self?.buttonsView.setHighlighted(nil)
             })
         }

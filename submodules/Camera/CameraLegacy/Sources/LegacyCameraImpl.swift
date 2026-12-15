@@ -3,6 +3,7 @@ import UIKit
 import AVFoundation
 import DeviceModel
 import Camera
+import TelegramCore
 
 func legacyIsDualCameraSupported(forRoundVideo: Bool) -> Bool {
     if #available(iOS 13.0, *), AVCaptureMultiCamSession.isMultiCamSupported && !DeviceModel.current.isIpad {
@@ -26,8 +27,17 @@ public final class LegacyCameraImpl: CameraImpl {
     }
 
     public func isDualCameraSupported(forRoundVideo: Bool) -> Bool {
+        // Telepath: "force x0.5": only the single-camera session reaches the ultra-wide lens.
+        if forRoundVideo && TelepathFlags.roundVideoForce05Zoom && LegacyCameraImpl.hasUltraWideCamera {
+            return false
+        }
         return legacyIsDualCameraSupported(forRoundVideo: forRoundVideo)
     }
+
+    /// Telepath: whether the device has an ultra-wide rear lens, which "force x0.5" films round videos with.
+    public static let hasUltraWideCamera: Bool = {
+        return !AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInUltraWideCamera], mediaType: .video, position: .back).devices.isEmpty
+    }()
 
     public func makeCamera(
         configuration: Camera.Configuration,

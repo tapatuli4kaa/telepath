@@ -1646,6 +1646,10 @@ public protocol SharedAccountContext: AnyObject {
     /// other content, drawn without the bubble's background and author line. The host draws the channel line and the
     /// photos and videos (the item never shows them).
     func makeChatMessageFeedItem(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData, accountPeer: EnginePeer?, actions: ChatMessageFeedItemActions) -> ListViewItem
+    // Telepath: a preview bubble for the shot sheet. its text can be selected, the selection menu only hides the text
+    // in the shot (or shows it again), and the reply swipe takes the message out of the shot; both are reported through
+    // `hooks`. `unreadMessageIds` are drawn unread (one tick), as their chat draws them.
+    func makeChatMessageShotItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, availableReactions: AvailableReactions?, rank: String?, rankRole: ChatRankInfoScreenRole?, unreadMessageIds: Set<EngineMessage.Id>, hooks: ChatMessageShotItemHooks) -> ListViewItem
     func makeChatMessageDateHeaderItem(context: AccountContext, timestamp: Int32, theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder) -> ListViewItemHeader
     func makeChatMessageAvatarHeaderItem(context: AccountContext, timestamp: Int32, peer: EnginePeer, message: EngineMessage, theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder) -> ListViewItemHeader
     func makePeerSharedMediaController(context: AccountContext, peerId: EnginePeer.Id) -> ViewController?
@@ -2492,5 +2496,28 @@ public extension SharedAccountContext {
 public extension SharedAccountContext {
     func makeWalletScreen(context: AccountContext) -> ViewController {
         return self.makeWalletScreen(context: context, opensCollectibles: false)
+    }
+}
+
+// Telepath: what the shot sheet's bubbles report back to it.
+public final class ChatMessageShotItemHooks {
+    /// The node the text selection menu is positioned against.
+    public let rootNode: () -> ASDisplayNode?
+    /// Presents the text selection menu.
+    public let present: (ViewController, Any?) -> Void
+    /// The title of the selection menu's one action for `range` (UTF-16 offsets of the message's text); nil when there
+    /// is nothing to hide.
+    public let toggleHiddenTextTitle: (EngineMessage.Id, Range<Int>) -> String?
+    /// The user chose that action: hide the range in the shot, or show it again.
+    public let toggleHiddenText: (EngineMessage.Id, Range<Int>) -> Void
+    /// The user swiped the bubble away: take the message out of the shot.
+    public let removeMessage: (EngineMessage.Id) -> Void
+
+    public init(rootNode: @escaping () -> ASDisplayNode?, present: @escaping (ViewController, Any?) -> Void, toggleHiddenTextTitle: @escaping (EngineMessage.Id, Range<Int>) -> String?, toggleHiddenText: @escaping (EngineMessage.Id, Range<Int>) -> Void, removeMessage: @escaping (EngineMessage.Id) -> Void) {
+        self.rootNode = rootNode
+        self.present = present
+        self.toggleHiddenTextTitle = toggleHiddenTextTitle
+        self.toggleHiddenText = toggleHiddenText
+        self.removeMessage = removeMessage
     }
 }

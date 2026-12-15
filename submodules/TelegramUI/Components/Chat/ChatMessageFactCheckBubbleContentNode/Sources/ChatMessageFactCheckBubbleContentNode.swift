@@ -442,7 +442,7 @@ public class ChatMessageFactCheckBubbleContentNode: ChatMessageBubbleContentNode
                         context: item.context,
                         presentationData: item.presentationData,
                         edited: edited && !item.presentationData.isPreview,
-                        impressionCount: !item.presentationData.isPreview ? viewCount : nil,
+                        impressionCount: (!item.presentationData.isPreview || item.presentationData.theme.theme.telepathShotShowsViews) ? viewCount : nil, // Telepath: a shot can show views.
                         dateText: dateText,
                         type: statusType,
                         layoutInput: .trailingContent(contentWidth: nil, reactionSettings: item.presentationData.isPreview ? nil : ChatMessageDateAndStatusNode.TrailingReactionSettings(displayInline: shouldDisplayInlineDateReactions(message: EngineMessage(message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions), preferAdditionalInset: false)),

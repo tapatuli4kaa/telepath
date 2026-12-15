@@ -1204,7 +1204,8 @@ private final class ChatListMediaPreviewNode: ASDisplayNode {
             self.playIcon.frame = CGRect(origin: CGPoint(x: floor((size.width - image.size.width) / 2.0), y: floor((size.height - image.size.height) / 2.0)), size: image.size)
         }
         
-        let hasSpoiler = self.message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute })
+        // Telepath: "disable spoilers for media" shows the preview without its cover.
+        let hasSpoiler = !TelepathFlags.disableMediaSpoilers && self.message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute })
         
         var isRound = false
         var dimensions = CGSize(width: 100.0, height: 100.0)
@@ -2981,7 +2982,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 
                     switch itemPeer.peer {
                     case .user:
-                        if let attribute = messages.first?._asMessage().reactionsAttribute {
+                        // Telepath: with reaction notifications hidden, the "reacted to your message" preview goes with the
+                        // badge.
+                        if let attribute = messages.first?._asMessage().reactionsAttribute, !TelepathFlags.effectiveHideReactionNotifications {
                             loop: for recentPeer in attribute.recentPeers {
                                 if recentPeer.isUnseen {
                                     switch recentPeer.value {
@@ -3294,7 +3297,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                             messageString = foldLineBreaks(appliedString)
                         } else if spoilers != nil || customEmojiRanges != nil {
                             let mutableString = NSMutableAttributedString(string: messageText, font: textFont, textColor: theme.messageTextColor)
-                            if let spoilers = spoilers {
+                            // Telepath: "disable spoilers for text" renders the ranges as plain text.
+                            if let spoilers = spoilers, !TelepathFlags.disableTextSpoilers {
                                 for range in spoilers {
                                     var range = range
                                     if range.location > mutableString.length {
@@ -3894,7 +3898,14 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             }
 
             if !isPeerGroup {
+                // Telepath: hidden reaction and mention notifications take their badges away too.
+                let telepathShowsUnseenMentions = hasUnseenMentions && !TelepathFlags.effectiveHideMentionNotifications
+                let telepathShowsUnseenReactions = hasUnseenReactions && !TelepathFlags.effectiveHideReactionNotifications
                 let hasUnreadIncomingGramTransfer = messages.last.map { message in
+                    // Telepath: hidden money notifications take the ton badge away.
+                    guard !TelepathFlags.effectiveHideMoneyNotifications else {
+                        return false
+                    }
                     guard let combinedReadState, combinedReadState.count > 0, !combinedReadState.isIncomingMessageIndexRead(message.index) else {
                         return false
                     }
@@ -3913,14 +3924,14 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         currentBadgeBackgroundImage = nil
                         currentAvatarBadgeBackgroundImage = nil
                     }
-                } else if hasUnseenMentions {
+                } else if telepathShowsUnseenMentions { // Telepath
                     if case .chatList(.archive) = item.chatListLocation {
                         currentMentionBadgeImage = PresentationResourcesChatList.badgeBackgroundInactiveMention(item.presentationData.theme, diameter: badgeDiameter)
                     } else {
                         currentMentionBadgeImage = PresentationResourcesChatList.badgeBackgroundMention(item.presentationData.theme, diameter: badgeDiameter)
                     }
                     mentionBadgeContent = .mention
-                } else if hasUnseenReactions {
+                } else if telepathShowsUnseenReactions { // Telepath
                     if isRemovedFromTotalUnreadCount {
                         currentMentionBadgeImage = PresentationResourcesChatList.badgeBackgroundInactiveReactions(item.presentationData.theme, diameter: badgeDiameter)
                     } else {

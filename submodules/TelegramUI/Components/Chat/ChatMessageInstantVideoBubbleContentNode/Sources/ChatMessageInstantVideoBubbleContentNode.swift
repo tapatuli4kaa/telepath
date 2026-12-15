@@ -42,6 +42,13 @@ public class ChatMessageInstantVideoBubbleContentNode: ChatMessageBubbleContentN
     
     private var audioTranscriptionState: AudioTranscriptionButtonComponent.TranscriptionState = .collapsed
     
+    // Telepath: the shot restores an expanded transcription in its standalone copy without requesting one.
+    public func expandAudioTranscriptionForSnapshot() {
+        self.audioTranscriptionState = .expanded
+        self.interactiveFileNode.audioTranscriptionState = .expanded
+        self.interactiveVideoNode.audioTranscriptionState = .expanded
+    }
+    
     public var hasExpandedAudioTranscription: Bool {
         if case .expanded = self.audioTranscriptionState {
             return true

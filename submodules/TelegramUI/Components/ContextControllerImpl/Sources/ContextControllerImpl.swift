@@ -53,6 +53,10 @@ final class ContextControllerNode: ViewControllerTracingNode, ASScrollViewDelega
     private let effectView: UIVisualEffectView
     private var propertyAnimator: AnyObject?
     private var displayLinkAnimator: DisplayLinkAnimator?
+    // Telepath: the menu's opening, its closing and its scrolling at the screen's full rate on promotion (the leases do
+    // nothing in low power mode and end on their own).
+    private let transitionRefreshLease = ProMotionRefreshRateLease()
+    private let scrollRefreshLease = ProMotionRefreshRateLease()
     private let dimNode: ASDisplayNode
     private let withoutBlurDimNode: ASDisplayNode
     private let dismissNode: ASDisplayNode
@@ -493,6 +497,8 @@ final class ContextControllerNode: ViewControllerTracingNode, ASScrollViewDelega
     func animateIn() {
         self.gesture?.endPressedAppearance()
         self.hapticFeedback.impact()
+        // Telepath: the opening spring at the full rate.
+        self.transitionRefreshLease.hold(in: self.view, for: 0.55)
         
         if let sourceContainer = self.sourceContainer {
             self.didCompleteAnimationIn = true
@@ -679,6 +685,13 @@ final class ContextControllerNode: ViewControllerTracingNode, ASScrollViewDelega
         self.isUserInteractionEnabled = false
         
         self.beganAnimatingOut()
+        
+        // Telepath: the closing at the full rate, as long as a custom transition asks for.
+        var refreshHoldDuration: TimeInterval = 0.45
+        if case let .custom(.animated(duration, _)) = initialResult {
+            refreshHoldDuration = max(refreshHoldDuration, duration + 0.15)
+        }
+        self.transitionRefreshLease.hold(in: self.view, for: refreshHoldDuration)
         
         if let sourceContainer = self.sourceContainer {
             sourceContainer.animateOut(result: initialResult, completion: completion)
@@ -1727,6 +1740,11 @@ final class ContextControllerNode: ViewControllerTracingNode, ASScrollViewDelega
         
         transition.updateFrame(node: self.dismissNode, frame: CGRect(origin: CGPoint(), size: self.scrollNode.view.contentSize))
         self.dismissAccessibilityArea.frame = CGRect(origin: CGPoint(), size: self.scrollNode.view.contentSize)
+    }
+    
+    // Telepath: a long menu scrolls at the full rate; the lease ends when the scroll view stops.
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        self.scrollRefreshLease.begin(in: self.view, scrollView: scrollView)
     }
     
     func scrollViewDidScroll(_ scrollView: UIScrollView) {

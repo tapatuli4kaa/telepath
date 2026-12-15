@@ -302,7 +302,27 @@ public func chatMessageGalleryControllerData(
                     source = .standaloneMessage(message, mediaSubject)
                 }
                 
-                if internalDocumentItemSupportsMimeType(file.mimeType, fileName: file.fileName ?? "file") {
+                // Telepath: a downloaded video sent as a file opens in the gallery's player, which a swipe closes, rather than
+                // quicklook (messages ▸ video files in gallery).
+                let isInternalDocument = internalDocumentItemSupportsMimeType(file.mimeType, fileName: file.fileName ?? "file")
+                // Telepath: such a file whose container was never read is read off the main queue first, and the gallery
+                // opens after it (one without a video track then shows there as a file).
+                if !isInternalDocument && galleryVideoDocumentNeedsProbe(file, context: context) {
+                    let gallerySource = source
+                    let galleryStream = stream
+                    let galleryAutoplayingVideo = autoplayingVideo
+                    let galleryLandscape = landscape
+                    let galleryTimecode = timecode
+                    let gallery = galleryProbeVideoDocument(file, context: context)
+                    |> deliverOnMainQueue
+                    |> map { _ -> GalleryController in
+                        return GalleryController(context: context, source: gallerySource ?? .peerMessagesAtId(messageId: message.id, chatLocation: chatLocation ?? .peer(id: message.id.peerId), customTag: chatFilterTag, chatLocationContextHolder: chatLocationContextHolder ?? Atomic<ChatLocationContextHolder?>(value: nil)), invertItemOrder: reverseMessageGalleryOrder, streamSingleVideo: galleryStream, fromPlayingVideo: galleryAutoplayingVideo, landscape: galleryLandscape, timecode: galleryTimecode, synchronousLoad: synchronousLoad, replaceRootController: { [weak navigationController] controller, ready in
+                            navigationController?.replaceTopController(controller, animated: false, ready: ready)
+                        }, baseNavigationController: navigationController, actionInteraction: actionInteraction)
+                    }
+                    return .gallery(gallery)
+                }
+                if isInternalDocument || galleryPlayableVideoDocument(file, context: context) != nil {
                     let gallery = GalleryController(context: context, source: source ?? .peerMessagesAtId(messageId: message.id, chatLocation: chatLocation ?? .peer(id: message.id.peerId), customTag: chatFilterTag, chatLocationContextHolder: chatLocationContextHolder ?? Atomic<ChatLocationContextHolder?>(value: nil)), invertItemOrder: reverseMessageGalleryOrder, streamSingleVideo: stream, fromPlayingVideo: autoplayingVideo, landscape: landscape, timecode: timecode, synchronousLoad: synchronousLoad, replaceRootController: { [weak navigationController] controller, ready in
                         navigationController?.replaceTopController(controller, animated: false, ready: ready)
                         }, baseNavigationController: navigationController, actionInteraction: actionInteraction)

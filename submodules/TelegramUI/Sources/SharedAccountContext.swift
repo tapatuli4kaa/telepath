@@ -2839,6 +2839,11 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return self.makeStandaloneChatMessageItem(context: context, messages: messages, theme: theme, strings: strings, wallpaper: wallpaper, fontSize: fontSize, chatBubbleCorners: chatBubbleCorners, dateTimeFormat: dateTimeFormat, nameOrder: nameOrder, forcedResourceStatus: forcedResourceStatus, tapMessage: tapMessage, clickThroughMessage: clickThroughMessage, backgroundNode: backgroundNode, availableReactions: availableReactions, accountPeer: accountPeer, isCentered: isCentered, isPreview: isPreview, isStandalone: isStandalone, rank: rank, rankRole: rankRole, isGiftMessageComposerPreview: isGiftMessageComposerPreview, activateGiftMessageInput: activateGiftMessageInput, feedActions: nil, requestUpdate: requestUpdate)
     }
 
+    // Telepath: the shot's preview items (see `MessageShotRenderNode`): a preview item, no wallpaper node, the text drawn.
+    public func makeChatMessageShotItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, availableReactions: AvailableReactions?, rank: String?, rankRole: ChatRankInfoScreenRole?, unreadMessageIds: Set<EngineMessage.Id>, hooks: ChatMessageShotItemHooks) -> ListViewItem {
+        return self.makeStandaloneChatMessageItem(context: context, messages: messages, theme: theme, strings: strings, wallpaper: wallpaper, fontSize: fontSize, chatBubbleCorners: chatBubbleCorners, dateTimeFormat: dateTimeFormat, nameOrder: nameOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: nil, availableReactions: availableReactions, accountPeer: nil, isCentered: false, isPreview: true, isStandalone: false, rank: rank, rankRole: rankRole, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil, feedActions: nil, shotHooks: hooks, unreadMessageIds: unreadMessageIds, requestUpdate: nil)
+    }
+
     public func makeChatMessageFeedItem(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData, accountPeer: EnginePeer?, actions: ChatMessageFeedItemActions) -> ListViewItem {
         // Not a preview: a preview hides a link preview's action button (Instant View), and the feed shows it.
         // No tails: the text and link preview content nodes draw no status line (views, time) then, and the row
@@ -2857,7 +2862,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
 
     /// The item behind both the preview and the feed bubble; `feedActions` is set for the feed, which draws no
     /// bubble background or author line and routes its taps to the host.
-    private func makeStandaloneChatMessageItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, forcedResourceStatus: FileMediaResourceStatus?, tapMessage: ((EngineMessage) -> Void)?, clickThroughMessage: ((UIView?, CGPoint?) -> Void)?, backgroundNode: ASDisplayNode?, availableReactions: AvailableReactions?, accountPeer: EnginePeer?, isCentered: Bool, isPreview: Bool, isStandalone: Bool, rank: String?, rankRole: ChatRankInfoScreenRole?, isGiftMessageComposerPreview: Bool, activateGiftMessageInput: (() -> Void)?, feedActions: ChatMessageFeedItemActions?, requestUpdate: (() -> Void)?) -> ListViewItem {
+    private func makeStandaloneChatMessageItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, forcedResourceStatus: FileMediaResourceStatus?, tapMessage: ((EngineMessage) -> Void)?, clickThroughMessage: ((UIView?, CGPoint?) -> Void)?, backgroundNode: ASDisplayNode?, availableReactions: AvailableReactions?, accountPeer: EnginePeer?, isCentered: Bool, isPreview: Bool, isStandalone: Bool, rank: String?, rankRole: ChatRankInfoScreenRole?, isGiftMessageComposerPreview: Bool, activateGiftMessageInput: (() -> Void)?, feedActions: ChatMessageFeedItemActions?, shotHooks: ChatMessageShotItemHooks? = nil, unreadMessageIds: Set<EngineMessage.Id> = Set(), requestUpdate: (() -> Void)?) -> ListViewItem {
         let messages = messages.map { $0._asMessage() }
         let controllerInteraction: ChatControllerInteraction
 
@@ -2944,9 +2949,17 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 return nil
             },
             chatControllerNode: {
+                // Telepath: the shot sheet positions the selection menu.
+                if let shotHooks {
+                    return shotHooks.rootNode()
+                }
                 return feedActions?.textSelection?.rootNode()
             },
             presentGlobalOverlayController: { controller, arguments in
+                if let shotHooks {
+                    shotHooks.present(controller, arguments)
+                    return
+                }
                 feedActions?.textSelection?.presentInGlobalOverlay(controller, arguments)
             },
             callPeer: { _, _ in },
@@ -2962,10 +2975,12 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             },
             openSearch: {
             },
-            setupReply: { _ in
+            setupReply: { messageId in
+                // Telepath: in the shot sheet the reply swipe takes the message out of the shot.
+                shotHooks?.removeMessage(messageId)
             },
             canSetupReply: { _ in
-                return .none
+                return shotHooks != nil ? .removeFromShot : .none
             },
             canSendMessages: {
                 return false
@@ -3148,6 +3163,11 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             stickerSettings: ChatInterfaceStickerSettings(),
             presentationContext: ChatPresentationContext(context: context, backgroundNode: backgroundNode as? WallpaperBackgroundNode)
         )
+        // Telepath: the shot sheet's text selection hides text in the shot.
+        if let shotHooks {
+            controllerInteraction.telepathShotHideTextTitle = shotHooks.toggleHiddenTextTitle
+            controllerInteraction.telepathShotToggleHiddenText = shotHooks.toggleHiddenText
+        }
         // A feed search's result: its query highlighted in the text, as a chat's in-message search highlights it (the
         // bubble reads it as it lays out).
         if let searchTextHighlight = feedActions?.searchTextHighlight, !searchTextHighlight.isEmpty {
@@ -3171,10 +3191,11 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         let content: ChatMessageItemContent
         let chatLocation: ChatLocation
         if messages.count > 1 {
-            content = .group(messages: messages.map { ($0, true, .none, entryAttributes, nil) })
+            // Telepath: read unless the shot says otherwise, so a shot shows the ticks its chat shows.
+            content = .group(messages: messages.map { ($0, !unreadMessageIds.contains($0.id), .none, entryAttributes, nil) })
             chatLocation = .peer(id: messages.first!.id.peerId)
         } else {
-            content = .message(message: messages.first!, read: true, selection: .none, attributes: entryAttributes, location: nil)
+            content = .message(message: messages.first!, read: !unreadMessageIds.contains(messages.first!.id), selection: .none, attributes: entryAttributes, location: nil)
             chatLocation = .peer(id: messages.first!.id.peerId)
         }
         
@@ -3213,7 +3234,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 accountPeer: accountPeer,
                 forceInlineReactions: true,
                 isStandalone: isStandalone,
-                showTextAsPlaceholder: rank != nil,
+                showTextAsPlaceholder: rank != nil && shotHooks == nil, // Telepath: a shot draws the text.
                 hidesBubbleBackground: feedActions != nil,
                 hidesAuthorHeader: feedActions != nil,
                 hidesShareButton: feedActions != nil,

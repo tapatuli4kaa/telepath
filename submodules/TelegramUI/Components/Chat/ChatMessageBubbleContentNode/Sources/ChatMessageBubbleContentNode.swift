@@ -220,6 +220,30 @@ public final class ChatMessageBubbleContentItem {
     }
 }
 
+// Telepath: "open menu on tap". whether the view hit at `point` (in `root`'s space), or any of its ancestors up to and
+// including `root`, takes taps by itself: a control, a button node, or an enabled tap recognizer. `isPassthrough`
+// excludes views whose tap recognizer acts only on part of them and is judged separately.
+public func telepathViewHandlesTapItself(_ root: UIView, at point: CGPoint, isPassthrough: (UIView) -> Bool = { _ in false }) -> Bool {
+    guard var view = root.hitTest(point, with: nil) else {
+        return false
+    }
+    while true {
+        if view is UIControl || view.asyncdisplaykit_node is ASControlNode {
+            return true
+        }
+        if !isPassthrough(view), let recognizers = view.gestureRecognizers, recognizers.contains(where: { $0.isEnabled && ($0 is UITapGestureRecognizer || $0 is TapLongTapOrDoubleTapGestureRecognizer) }) {
+            return true
+        }
+        if view === root {
+            return false
+        }
+        guard let superview = view.superview else {
+            return false
+        }
+        view = superview
+    }
+}
+
 open class ChatMessageBubbleContentNode: ASDisplayNode {
     open var supportsMosaic: Bool {
         return false
@@ -319,6 +343,13 @@ open class ChatMessageBubbleContentNode: ASDisplayNode {
         return nil
     }
     
+    // Telepath: "open menu on tap". whether a tap at `point` (in this node's space) is acted on by something under it
+    // outside `tapActionAtPoint`, which reports such taps as none (a photo's own tap recognizer, a spoiler, a
+    // collapsible quote). a tap there must not also open the message menu.
+    open func telepathHandlesTapItself(at point: CGPoint) -> Bool {
+        return telepathViewHandlesTapItself(self.view, at: point)
+    }
+
     open func tapActionAtPoint(_ point: CGPoint, gesture: TapLongTapOrDoubleTapGesture, isEstimating: Bool) -> ChatMessageBubbleContentTapAction {
         return ChatMessageBubbleContentTapAction(content: .none)
     }

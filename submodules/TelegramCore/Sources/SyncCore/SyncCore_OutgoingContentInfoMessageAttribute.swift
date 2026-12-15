@@ -34,3 +34,30 @@ public class OutgoingContentInfoMessageAttribute: MessageAttribute {
         return OutgoingContentInfoMessageAttribute(flags: flags)
     }
 }
+
+extension EnqueueMessage {
+    // Telepath: "hide link previews": every message is sent without a link preview. stored with the message, so
+    // scheduled and offline sends keep it.
+    func withTelepathLinkPreviewPolicy() -> EnqueueMessage {
+        switch self {
+        case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets):
+            guard TelepathFlags.hidePreviewLinks else {
+                return self
+            }
+            var updatedAttributes: [MessageAttribute] = []
+            var contentFlags: OutgoingContentInfoFlags = [.disableLinkPreviews]
+            for attribute in attributes {
+                if let attribute = attribute as? OutgoingContentInfoMessageAttribute {
+                    contentFlags.formUnion(attribute.flags)
+                } else if !(attribute is WebpagePreviewMessageAttribute) {
+                    updatedAttributes.append(attribute)
+                }
+            }
+            updatedAttributes.append(OutgoingContentInfoMessageAttribute(flags: contentFlags))
+            let updatedMediaReference = mediaReference?.media is TelegramMediaWebpage ? nil : mediaReference
+            return .message(text: text, attributes: updatedAttributes, inlineStickers: inlineStickers, mediaReference: updatedMediaReference, threadId: threadId, replyToMessageId: replyToMessageId, replyToStoryId: replyToStoryId, localGroupingKey: localGroupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets)
+        case .forward:
+            return self
+        }
+    }
+}

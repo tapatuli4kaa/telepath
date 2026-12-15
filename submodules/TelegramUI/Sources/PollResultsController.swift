@@ -540,7 +540,8 @@ private func formatTimeAndDate(timestamp: Int32, strings: PresentationStrings, d
     var timeinfoNow: tm = tm()
     localtime_r(&now, &timeinfoNow)
     
-    let timeString = stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, dateTimeFormat: dateTimeFormat)
+    // Telepath: a vote's time follows "seconds in times" (other places).
+    let timeString = stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: shownTimestampSeconds(timeinfo.tm_sec), dateTimeFormat: dateTimeFormat)
     let dateString: String?
     
     let dayDifference = timeinfo.tm_yday - timeinfoNow.tm_yday

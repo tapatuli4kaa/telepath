@@ -576,7 +576,8 @@ public final class ChatInputMessageAccessoryPanel: Component {
                 if thumbnailDimensions == nil {
                     thumbnailMediaReference = nil
                 }
-                thumbnailHasSpoiler = message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute })
+                // Telepath: "disable spoilers for media".
+                thumbnailHasSpoiler = !TelepathFlags.disableMediaSpoilers && message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute })
                 thumbnailPeerId = message.id.peerId
                 if thumbnailMediaReference?.concrete(TelegramMediaImage.self) != nil {
                     isPhoto = true
@@ -782,7 +783,11 @@ public final class ChatInputMessageAccessoryPanel: Component {
                     text = NSMutableAttributedString(attributedString: NSAttributedString(string: environment.strings.Conversation_ForwardFrom(authors).string, font: Font.regular(14.0), textColor: secondaryTextColor))
                 }
                 
-                if forward.forwardOptionsState?.hideNames == true {
+                if forward.forwardOptionsState?.telepathEditsText(forwardMessageIds: forward.messageIds) != nil {
+                    // Telepath: "edit text when forwarding": the composer's text goes out as a new message, so the sender
+                    // is gone whatever the options say.
+                    text = NSMutableAttributedString(attributedString: NSAttributedString(string: TelepathStrings(environment.strings).forwardTextEdited, font: Font.regular(14.0), textColor: secondaryTextColor))
+                } else if forward.forwardOptionsState?.hideNames == true {
                     text = NSMutableAttributedString(attributedString: NSAttributedString(string: environment.strings.Conversation_ForwardOptions_SenderNamesRemoved, font: Font.regular(14.0), textColor: secondaryTextColor))
                 }
                 text = NSMutableAttributedString(attributedString: renderInstantPagePreviewIcons(text, font: Font.regular(14.0), textColor: secondaryTextColor))
@@ -851,7 +856,8 @@ public final class ChatInputMessageAccessoryPanel: Component {
                         amountString = formatTonAmountText(price.amount.value, dateTimeFormat: environment.dateTimeFormat)
                     }
                     if let timestamp = suggestPost.state.timestamp {
-                        let timeString = humanReadableStringForTimestamp(strings: environment.strings, dateTimeFormat: environment.dateTimeFormat, timestamp: timestamp, alwaysShowTime: true, allowYesterday: false, format: HumanReadableStringFormat(
+                        // Telepath: a suggested post's time is picked by a person, so "seconds in times" does not lengthen it.
+                        let timeString = humanReadableStringForTimestamp(strings: environment.strings, dateTimeFormat: environment.dateTimeFormat, timestamp: timestamp, alwaysShowTime: true, allowYesterday: false, withSeconds: false, format: HumanReadableStringFormat(
                             dateFormatString: { value in
                                 return PresentationStrings.FormattedString(string: environment.strings.SuggestPost_SetTimeFormat_Date(value).string, ranges: [])
                             },

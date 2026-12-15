@@ -11,6 +11,8 @@ swift_library(
     ],
     deps = [
         "//submodules/MozjpegBinding:MozjpegBinding",
+        "//submodules/TelegramCore:TelegramCore",
+        "//submodules/TelepathMediaOrigin:TelepathMediaOrigin",
     ],
     visibility = [
         "//visibility:public",

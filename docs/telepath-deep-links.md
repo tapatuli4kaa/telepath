@@ -39,8 +39,39 @@ the list is checked against the code by `build-system/Make/tests/test_telepath_d
 ## messages
 
 - `tp://settings/messages`
-- `tp://settings/messages/seconds`
+- `tp://settings/messages/recording`
+- `tp://settings/messages/read-actions`
+- `tp://settings/messages/context-menu`
+- `tp://settings/messages/open-menu-on-tap`
+- `tp://settings/messages/show-media-origin`
+- `tp://settings/messages/spoof-media-origin`
+- `tp://settings/messages/send-media-in-hd`
+- `tp://settings/messages/shot`
+- `tp://settings/messages/video-files-in-gallery`
+- `tp://settings/messages/deletion-effects`
 - `tp://settings/messages/forward-dates`
+- `tp://settings/messages/forward-counts`
+- `tp://settings/messages/exact-view-counts`
+- `tp://settings/messages/seconds`
+- `tp://settings/messages/seconds-bubbles`
+- `tp://settings/messages/seconds-chat-list`
+- `tp://settings/messages/seconds-last-seen`
+- `tp://settings/messages/seconds-other`
+- `tp://settings/messages/disable-text-spoilers`
+- `tp://settings/messages/disable-media-spoilers`
+- `tp://settings/messages/double-tap-to-edit`
+- `tp://settings/messages/edit-text-when-forwarding`
+- `tp://settings/messages/without-via`
+- `tp://settings/messages/post-as-channel`
+- `tp://settings/messages/hide-link-previews`
+- `tp://settings/messages/disable-widgets`
+- `tp://settings/messages/hide-notifications`
+- `tp://settings/messages/hide-notifications-reactions`
+- `tp://settings/messages/hide-notifications-mentions`
+- `tp://settings/messages/hide-notifications-money`
+- `tp://settings/messages/warn-disguised-links`
+- `tp://settings/messages/chat-export`
+- `tp://settings/messages/exported-chats`
 
 ## appearance
 
@@ -171,3 +202,63 @@ the list is checked against the code by `build-system/Make/tests/test_telepath_d
 ## settings ▸ crash logs
 
 - `tp://settings/crash-logs`
+
+## messages ▸ round videos & voice messages
+
+- `tp://settings/recording`
+- `tp://settings/recording/select-camera`
+- `tp://settings/recording/rear-camera`
+- `tp://settings/recording/round-video-hd`
+- `tp://settings/recording/force-60-fps`
+- `tp://settings/recording/force-ultra-wide`
+- `tp://settings/recording/keep-music-playing`
+- `tp://settings/recording/microphone`
+- `tp://settings/recording/remember-playback`
+- `tp://settings/recording/custom-pitch`
+- `tp://settings/recording/pitch`
+- `tp://settings/recording/autotune`
+- `tp://settings/recording/autotune-key`
+- `tp://settings/recording/autotune-scale`
+- `tp://settings/recording/autotune-strength`
+- `tp://settings/recording/hear-yourself`
+- `tp://settings/recording/show-origin`
+- `tp://settings/recording/spoof-voice-origin`
+- `tp://settings/recording/spoof-round-video-origin`
+
+## messages ▸ read actions
+
+- `tp://settings/read-actions`
+- `tp://settings/read-actions/mentions`
+- `tp://settings/read-actions/reactions`
+- `tp://settings/read-actions/all-chats`
+
+## messages ▸ context menu
+
+- `tp://settings/context-menu`
+
+## messages ▸ shot
+
+- `tp://settings/shot`
+- `tp://settings/shot/enabled`
+- `tp://settings/shot/theme`
+- `tp://settings/shot/background`
+- `tp://settings/shot/frame`
+- `tp://settings/shot/size`
+- `tp://settings/shot/incoming`
+- `tp://settings/shot/names`
+- `tp://settings/shot/userpics`
+- `tp://settings/shot/replies`
+- `tp://settings/shot/forwards`
+- `tp://settings/shot/via`
+- `tp://settings/shot/link-previews`
+- `tp://settings/shot/spoilers`
+- `tp://settings/shot/buttons`
+- `tp://settings/shot/reactions`
+- `tp://settings/shot/comments`
+- `tp://settings/shot/views`
+- `tp://settings/shot/time`
+- `tp://settings/shot/sheet`
+
+## messages ▸ exported chats
+
+- `tp://settings/exported-chats`

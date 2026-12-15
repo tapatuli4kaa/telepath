@@ -230,28 +230,30 @@ public enum RelativeTimestampFormatDay {
     case tomorrow
 }
 
-public func stringForUserPresence(strings: PresentationStrings, day: RelativeTimestampFormatDay, dateTimeFormat: PresentationDateTimeFormat, hours: Int32, minutes: Int32) -> String {
+// Telepath: `seconds`, the second shown when "seconds in times" is on; nil keeps hours and minutes.
+public func stringForUserPresence(strings: PresentationStrings, day: RelativeTimestampFormatDay, dateTimeFormat: PresentationDateTimeFormat, hours: Int32, minutes: Int32, seconds: Int32? = nil) -> String {
     let dayString: String
     switch day {
     case .today, .tomorrow:
-        dayString = strings.LastSeen_TodayAt(stringForShortTimestamp(hours: hours, minutes: minutes, dateTimeFormat: dateTimeFormat)).string
+        dayString = strings.LastSeen_TodayAt(stringForShortTimestamp(hours: hours, minutes: minutes, seconds: seconds, dateTimeFormat: dateTimeFormat)).string
     case .yesterday:
-        dayString = strings.LastSeen_YesterdayAt(stringForShortTimestamp(hours: hours, minutes: minutes, dateTimeFormat: dateTimeFormat)).string
+        dayString = strings.LastSeen_YesterdayAt(stringForShortTimestamp(hours: hours, minutes: minutes, seconds: seconds, dateTimeFormat: dateTimeFormat)).string
     }
     return dayString
 }
 
-private func humanReadableStringForTimestamp(strings: PresentationStrings, day: RelativeTimestampFormatDay, dateTimeFormat: PresentationDateTimeFormat, hours: Int32, minutes: Int32, format: HumanReadableStringFormat? = nil) -> PresentationStrings.FormattedString {
+// Telepath: `seconds`, the second shown when "seconds in times" is on; nil keeps hours and minutes.
+private func humanReadableStringForTimestamp(strings: PresentationStrings, day: RelativeTimestampFormatDay, dateTimeFormat: PresentationDateTimeFormat, hours: Int32, minutes: Int32, seconds: Int32? = nil, format: HumanReadableStringFormat? = nil) -> PresentationStrings.FormattedString {
     let result: PresentationStrings.FormattedString
     switch day {
     case .today:
-        let string = stringForShortTimestamp(hours: hours, minutes: minutes, dateTimeFormat: dateTimeFormat)
+        let string = stringForShortTimestamp(hours: hours, minutes: minutes, seconds: seconds, dateTimeFormat: dateTimeFormat)
         result = format?.todayFormatString(string) ?? strings.Time_TodayAt(string)
     case .yesterday:
-        let string = stringForShortTimestamp(hours: hours, minutes: minutes, dateTimeFormat: dateTimeFormat)
+        let string = stringForShortTimestamp(hours: hours, minutes: minutes, seconds: seconds, dateTimeFormat: dateTimeFormat)
         result = format?.yesterdayFormatString(string) ?? strings.Time_YesterdayAt(string)
     case .tomorrow:
-        let string = stringForShortTimestamp(hours: hours, minutes: minutes, dateTimeFormat: dateTimeFormat)
+        let string = stringForShortTimestamp(hours: hours, minutes: minutes, seconds: seconds, dateTimeFormat: dateTimeFormat)
         result = format?.tomorrowFormatString(string) ?? strings.Time_TomorrowAt(string)
         
     }
@@ -280,7 +282,10 @@ public struct HumanReadableStringFormat {
     }
 }
 
-public func humanReadableStringForTimestamp(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, timestamp: Int32, alwaysShowTime: Bool = false, allowYesterday: Bool = true, format: HumanReadableStringFormat? = nil) -> PresentationStrings.FormattedString {
+// Telepath: `withSeconds` follows "seconds in times" (`timestampsShowSeconds`) by default, so every time the app shows
+// for something that happened (sent, edited, read, reacted to, viewed) carries the second when the setting is on. a
+// scheduled call or a set of business hours is not made clearer by one: such call sites pass `withSeconds: false`.
+public func humanReadableStringForTimestamp(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, timestamp: Int32, alwaysShowTime: Bool = false, allowYesterday: Bool = true, withSeconds: Bool = timestampsShowSeconds, format: HumanReadableStringFormat? = nil) -> PresentationStrings.FormattedString {
     var t: time_t = time_t(timestamp)
     var timeinfo: tm = tm()
     localtime_r(&t, &timeinfo)
@@ -293,7 +298,7 @@ public func humanReadableStringForTimestamp(strings: PresentationStrings, dateTi
     if timeinfo.tm_year != timeinfoNow.tm_year {
         let string: String
         if alwaysShowTime {
-            string = stringForMediumDate(timestamp: timestamp, strings: strings, dateTimeFormat: dateTimeFormat)
+            string = stringForMediumDate(timestamp: timestamp, strings: strings, dateTimeFormat: dateTimeFormat, withSeconds: withSeconds)
         } else {
             string = stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: dateTimeFormat)
         }
@@ -310,13 +315,13 @@ public func humanReadableStringForTimestamp(strings: PresentationStrings, dateTi
         } else {
             day = .tomorrow
         }
-        return humanReadableStringForTimestamp(strings: strings, day: day, dateTimeFormat: dateTimeFormat, hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, format: format)
+        return humanReadableStringForTimestamp(strings: strings, day: day, dateTimeFormat: dateTimeFormat, hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: withSeconds ? timeinfo.tm_sec : nil, format: format)
     } else if dayDifference < 7, let daysFormatString = format?.daysFormatString {
         return daysFormatString(Int(dayDifference))
     } else {
         let string: String
         if alwaysShowTime {
-            string = stringForMediumDate(timestamp: timestamp, strings: strings, dateTimeFormat: dateTimeFormat)
+            string = stringForMediumDate(timestamp: timestamp, strings: strings, dateTimeFormat: dateTimeFormat, withSeconds: withSeconds)
         } else {
             string = stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: dateTimeFormat)
         }
@@ -383,7 +388,8 @@ public func stringForRelativeTimestamp(strings: PresentationStrings, relativeTim
     let dayDifference = timeinfo.tm_yday - timeinfoNow.tm_yday
     if dayDifference > -7 {
         if dayDifference == 0 {
-            return stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, dateTimeFormat: dateTimeFormat)
+            // Telepath: "seconds in times" ▸ "in the chat list": the time on a row whose last message is from today.
+            return stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: shownTimestampSeconds(timeinfo.tm_sec, in: .chatList), dateTimeFormat: dateTimeFormat)
         } else {
             return shortStringForDayOfWeek(strings: strings, day: timeinfo.tm_wday)
         }
@@ -411,9 +417,11 @@ public func stringForPreciseRelativeTimestamp(strings: PresentationStrings, rela
 
 public func stringForRelativeLiveLocationTimestamp(strings: PresentationStrings, relativeTimestamp: Int32, relativeTo timestamp: Int32, dateTimeFormat: PresentationDateTimeFormat) -> String {
     let difference = timestamp - relativeTimestamp
-    if difference < 60 {
+    // Telepath: with "seconds in times" on, the exact time of the update replaces "just now" / "N minutes ago".
+    let exact = timestampsShowSeconds
+    if difference < 60 && !exact {
         return strings.LiveLocationUpdated_JustNow
-    } else if difference < 60 * 60 {
+    } else if difference < 60 * 60 && !exact {
         let minutes = difference / 60
         return strings.LiveLocationUpdated_MinutesAgo(minutes)
     } else {
@@ -431,7 +439,7 @@ public func stringForRelativeLiveLocationTimestamp(strings: PresentationStrings,
         let minutes = timeinfo.tm_min
         
         if dayDifference == 0 {
-            return strings.LiveLocationUpdated_TodayAt(stringForShortTimestamp(hours: hours, minutes: minutes, dateTimeFormat: dateTimeFormat)).string
+            return strings.LiveLocationUpdated_TodayAt(stringForShortTimestamp(hours: hours, minutes: minutes, seconds: shownTimestampSeconds(timeinfo.tm_sec), dateTimeFormat: dateTimeFormat)).string
         } else {
             return stringForFullDate(timestamp: relativeTimestamp, strings: strings, dateTimeFormat: dateTimeFormat)
         }
@@ -453,7 +461,7 @@ public func stringForRelativeSymbolicTimestamp(strings: PresentationStrings, rel
     let minutes = timeinfo.tm_min
     
     if dayDifference == 0 {
-        return strings.Time_TodayAt(stringForShortTimestamp(hours: hours, minutes: minutes, dateTimeFormat: dateTimeFormat)).string
+        return strings.Time_TodayAt(stringForShortTimestamp(hours: hours, minutes: minutes, seconds: shownTimestampSeconds(timeinfo.tm_sec), dateTimeFormat: dateTimeFormat)).string
     } else {
         return stringForFullDate(timestamp: relativeTimestamp, strings: strings, dateTimeFormat: dateTimeFormat)
     }
@@ -475,7 +483,8 @@ public func stringForRelativeLiveLocationUpdateTimestamp(strings: PresentationSt
     let dayDifference = timeinfo.tm_yday - timeinfoNow.tm_yday
     if dayDifference > -7 {
         if dayDifference == 0 {
-            return stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, dateTimeFormat: dateTimeFormat)
+            // Telepath: "seconds in times" ▸ "in the chat list": the time on a row whose last message is from today.
+            return stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: shownTimestampSeconds(timeinfo.tm_sec, in: .chatList), dateTimeFormat: dateTimeFormat)
         } else {
             return shortStringForDayOfWeek(strings: strings, day: timeinfo.tm_wday)
         }
@@ -486,9 +495,11 @@ public func stringForRelativeLiveLocationUpdateTimestamp(strings: PresentationSt
 
 public func stringForRelativeActivityTimestamp(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, preciseTime: Bool = false, relativeTimestamp: Int32, relativeTo timestamp: Int32) -> String {
     let difference = timestamp - relativeTimestamp
-    if difference < 60 {
+    // Telepath: with "seconds in times" on, the exact time replaces "just now" / "N minutes/hours ago".
+    let exact = timestampsShowSeconds
+    if difference < 60 && !exact {
         return strings.Time_JustNow
-    } else if difference < 60 * 60 {
+    } else if difference < 60 * 60 && !exact {
         let minutes = difference / 60
         return strings.Time_MinutesAgo(minutes)
     } else {
@@ -508,14 +519,18 @@ public func stringForRelativeActivityTimestamp(strings: PresentationStrings, dat
         if dayDifference == 0 || dayDifference == -1 {
             let day: RelativeTimestampFormatDay
             if dayDifference == 0 {
-                let minutes = difference / (60 * 60)
-                return strings.Time_HoursAgo(minutes)
+                if exact {
+                    day = .today
+                } else {
+                    let minutes = difference / (60 * 60)
+                    return strings.Time_HoursAgo(minutes)
+                }
             } else {
                 day = .yesterday
             }
-            return humanReadableStringForTimestamp(strings: strings, day: day, dateTimeFormat: dateTimeFormat, hours: timeinfo.tm_hour, minutes: timeinfo.tm_min).string
-        } else if preciseTime {
-            return strings.Time_AtPreciseDate(stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: dateTimeFormat), stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, dateTimeFormat: dateTimeFormat)).string
+            return humanReadableStringForTimestamp(strings: strings, day: day, dateTimeFormat: dateTimeFormat, hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: shownTimestampSeconds(timeinfo.tm_sec)).string
+        } else if preciseTime || exact {
+            return strings.Time_AtPreciseDate(stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: dateTimeFormat), stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: shownTimestampSeconds(timeinfo.tm_sec), dateTimeFormat: dateTimeFormat)).string
         } else {
             return strings.Time_AtDate(stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: dateTimeFormat)).string
         }
@@ -524,9 +539,12 @@ public func stringForRelativeActivityTimestamp(strings: PresentationStrings, dat
 
 public func stringForStoryActivityTimestamp(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, preciseTime: Bool = false, relativeTimestamp: Int32, relativeTo timestamp: Int32, short: Bool = false) -> String {
     let difference = timestamp - relativeTimestamp
-    if difference < 60 {
+    // Telepath: with "seconds in times" on, the long form shows the exact time instead of "N minutes ago". the short
+    // form is only drawn while it fits in 5 characters, so it stays relative.
+    let exact = timestampsShowSeconds && !short
+    if difference < 60 && !exact {
         return short ? strings.ShortTime_JustNow : strings.Time_JustNow
-    } else if difference < 60 * 60 {
+    } else if difference < 60 * 60 && !exact {
         let minutes = difference / 60
         return short ? strings.ShortTime_MinutesAgo(minutes) : strings.Time_MinutesAgo(minutes)
     } else {
@@ -545,13 +563,15 @@ public func stringForStoryActivityTimestamp(strings: PresentationStrings, dateTi
         let dayDifference = timeinfo.tm_yday - timeinfoNow.tm_yday
         if dayDifference == 0 || dayDifference == -1 {
             let day: RelativeTimestampFormatDay
-            if dayDifference == 0 || short {
+            if dayDifference == 0 && exact {
+                day = .today
+            } else if dayDifference == 0 || short {
                 let hours = difference / (60 * 60)
                 return short ? strings.ShortTime_HoursAgo(hours) : strings.Time_HoursAgo(hours)
             } else {
                 day = .yesterday
             }
-            return humanReadableStringForTimestamp(strings: strings, day: day, dateTimeFormat: dateTimeFormat, hours: timeinfo.tm_hour, minutes: timeinfo.tm_min).string
+            return humanReadableStringForTimestamp(strings: strings, day: day, dateTimeFormat: dateTimeFormat, hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: exact ? shownTimestampSeconds(timeinfo.tm_sec) : nil).string
         } else if preciseTime {
             let yearDate: String
             if timeinfo.tm_year == timeinfoNow.tm_year {
@@ -564,18 +584,23 @@ public func stringForStoryActivityTimestamp(strings: PresentationStrings, dateTi
                 yearDate = strings.Date_ChatDateHeaderYear(monthAtIndex(Int(timeinfo.tm_mon), strings: strings), "\(timeinfo.tm_mday)", "\(1900 + timeinfo.tm_year)").string
             }
             
-            return strings.Time_AtPreciseDate(yearDate, stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, dateTimeFormat: dateTimeFormat)).string
+            return strings.Time_AtPreciseDate(yearDate, stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: exact ? shownTimestampSeconds(timeinfo.tm_sec) : nil, dateTimeFormat: dateTimeFormat)).string
         } else {
             return strings.Time_AtDate(stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: dateTimeFormat)).string
         }
     }
 }
 
-public func stringAndActivityForUserPresence(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, presence: EnginePeer.Presence, relativeTo timestamp: Int32, expanded: Bool = false) -> (String, Bool) {
+// Telepath: `exact` replaces "last seen just now" / "N minutes ago" / "N hours ago" with the time itself ("last seen
+// today at 17:37:33"). it is on whenever "seconds in times" ▸ "in last seen" is, so every surface showing a user's
+// presence (chat title, profile, contacts, member lists) gives the exact last seen.
+public func stringAndActivityForUserPresence(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, presence: EnginePeer.Presence, relativeTo timestamp: Int32, expanded: Bool = false, exact: Bool = showsTimestampSeconds(in: .lastSeen)) -> (String, Bool) {
     switch presence.status {
     case let .present(statusTimestamp):
         if statusTimestamp >= timestamp {
             return (strings.Presence_online, true)
+        } else if exact {
+            return (stringForExactUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, statusTimestamp: statusTimestamp, relativeTo: timestamp), false)
         } else {
             let difference = timestamp - statusTimestamp
             if difference < 60 {
@@ -629,6 +654,25 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
     case .longTimeAgo:
         return (strings.LastSeen_ALongTimeAgo, false)
     }
+}
+
+// Telepath: the exact last seen ("last seen today at 17:37:33"), for `stringAndActivityForUserPresence(exact:)`.
+private func stringForExactUserPresence(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, statusTimestamp: Int32, relativeTo timestamp: Int32) -> String {
+    var t: time_t = time_t(statusTimestamp)
+    var timeinfo: tm = tm()
+    localtime_r(&t, &timeinfo)
+    
+    var now: time_t = time_t(timestamp)
+    var timeinfoNow: tm = tm()
+    localtime_r(&now, &timeinfoNow)
+    
+    if timeinfo.tm_year == timeinfoNow.tm_year {
+        let dayDifference = timeinfo.tm_yday - timeinfoNow.tm_yday
+        if dayDifference == 0 || dayDifference == -1 {
+            return stringForUserPresence(strings: strings, day: dayDifference == 0 ? .today : .yesterday, dateTimeFormat: dateTimeFormat, hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: shownTimestampSeconds(timeinfo.tm_sec, in: .lastSeen))
+        }
+    }
+    return strings.LastSeen_AtDate(stringForMediumDate(timestamp: statusTimestamp, strings: strings, dateTimeFormat: dateTimeFormat, withSeconds: showsTimestampSeconds(in: .lastSeen))).string
 }
 
 public func peerStatusExpirationString(statusTimestamp: Int32, relativeTo timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat) -> String {

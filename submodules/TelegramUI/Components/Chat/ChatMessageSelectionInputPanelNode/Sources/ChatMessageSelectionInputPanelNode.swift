@@ -190,6 +190,8 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
     private let shareButton: GlassButtonView
     private let tagButton: GlassButtonView
     private let tagEditButton: GlassButtonView
+    // Telepath: the shot of the selection, a picture of the messages.
+    private let shotButton: GlassButtonView
     
     private let reactionOverlayContainer: ChatMessageSelectionInputPanelNodeViewForOverlayContent
     
@@ -246,6 +248,11 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         self.tagEditButton.isAccessibilityElement = true
         self.tagEditButton.accessibilityLabel = strings.VoiceOver_MessageSelectionButtonTag
         
+        self.shotButton = GlassButtonView()
+        self.shotButton.icon = "TelepathShot"
+        self.shotButton.isAccessibilityElement = true
+        self.shotButton.accessibilityLabel = TelepathStrings(strings).shotMenuAction
+        
         self.reactionOverlayContainer = ChatMessageSelectionInputPanelNodeViewForOverlayContent()
         
         super.init()
@@ -256,6 +263,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         self.view.addSubview(self.shareButton)
         self.view.addSubview(self.tagButton)
         self.view.addSubview(self.tagEditButton)
+        self.view.addSubview(self.shotButton)
         
         self.viewForOverlayContent = self.reactionOverlayContainer
         
@@ -268,6 +276,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         self.shareButton.button.addTarget(self, action: #selector(self.shareButtonPressed), for: .touchUpInside)
         self.tagButton.button.addTarget(self, action: #selector(self.tagButtonPressed), for: .touchUpInside)
         self.tagEditButton.button.addTarget(self, action: #selector(self.tagButtonPressed), for: .touchUpInside)
+        self.shotButton.button.addTarget(self, action: #selector(self.shotButtonPressed), for: .touchUpInside)
     }
     
     deinit {
@@ -330,6 +339,18 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         } else if !self.shareButton.isImplicitlyDisabled {
             self.interfaceInteraction?.shareSelectedMessages()
         }
+    }
+    
+    // Telepath: the shot of the selection; protected content is not drawn into a picture.
+    @objc private func shotButtonPressed() {
+        guard TelepathFlags.messageShot, !self.selectedMessages.isEmpty else {
+            return
+        }
+        if let actions = self.actions, actions.isCopyProtected {
+            self.interfaceInteraction?.displayCopyProtectionTip(self.shotButton, true)
+            return
+        }
+        self.interfaceInteraction?.telepathShotSelectedMessages?()
     }
     
     @objc private func tagButtonPressed() {
@@ -532,7 +553,12 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
             tagButton = self.tagEditButton
         }
         
-        let buttons: [GlassButtonView]
+        // Telepath: the shot button, only where the chat offers it.
+        self.shotButton.isHidden = !TelepathFlags.messageShot || self.interfaceInteraction?.telepathShotSelectedMessages == nil
+        self.shotButton.isEnabled = !self.selectedMessages.isEmpty
+        self.shotButton.isImplicitlyDisabled = self.actions?.isCopyProtected ?? true
+        
+        var buttons: [GlassButtonView]
         if self.reportButton.isHidden {
             if let tagButton {
                 buttons = [
@@ -582,6 +608,10 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
                     self.forwardButton
                 ]
             }
+        }
+        
+        if !self.shotButton.isHidden, let shareIndex = buttons.firstIndex(where: { $0 === self.shareButton }) {
+            buttons.insert(self.shotButton, at: shareIndex)
         }
         
         let buttonSize = CGSize(width: 40.0, height: 40.0)

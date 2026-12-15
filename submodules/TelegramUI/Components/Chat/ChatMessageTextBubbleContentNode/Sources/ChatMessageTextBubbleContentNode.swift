@@ -273,7 +273,8 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                 
                 var maxTextWidth = CGFloat.greatestFiniteMagnitude
                 for media in item.message.media {
-                    if let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content, content.type == "telegram_background" || content.type == "telegram_theme" {
+                    // Telepath: no link preview with "hide link previews", except in a shot.
+                    if (!TelepathFlags.hidePreviewLinks || item.presentationData.theme.theme.telepathIsMessageShot), let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content, content.type == "telegram_background" || content.type == "telegram_theme" {
                         maxTextWidth = layoutConstants.wallpapers.maxTextWidth
                         break
                     }
@@ -480,8 +481,16 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                         entities = []
                     }
                     
+                    // Telepath: tp:// links are found by the client alone, also in a message the server gave no
+                    // entities; not from a suspicious peer, whose links show as plain text.
+                    let telepathDetectsDeepLinks = !(incoming && item.associatedData.isSuspiciousPeer)
+
                     if let entitiesValue = entities {
                         var enabledTypes: EnabledEntityTypes = .all
+                        // Telepath: `.allUrl` is what turns on tp:// detection there.
+                        if !telepathDetectsDeepLinks {
+                            enabledTypes.remove(.allUrl)
+                        }
                         if mediaDuration != nil || isSeekableWebMedia {
                             enabledTypes.insert(.timecode)
                             if mediaDuration == nil {
@@ -509,7 +518,12 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                             }
                         }
                     }
-                    
+                    // Telepath: a message the server gave no entities can still hold a tp:// link (generateTextEntities
+                    // above finds one itself).
+                    if entities == nil && telepathDetectsDeepLinks, let result = addLocallyGeneratedEntities(rawText, enabledTypes: [.allUrl], entities: []) {
+                        entities = result
+                    }
+
                     if !item.associatedData.hasBots {
                         messageEntities = messageEntities?.filter { $0.type != .BotCommand }
                         entities = entities?.filter { $0.type != .BotCommand }
@@ -636,7 +650,8 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
 
                 var customTruncationToken: ((UIFont, Bool) -> NSAttributedString?)?
                 var maximumNumberOfLines: Int = 0
-                if item.presentationData.isPreview {
+                // Telepath: a shot shows the whole text; it cannot respond to "read more".
+                if item.presentationData.isPreview, !item.presentationData.theme.theme.telepathIsMessageShot {
                     if item.message.groupingKey != nil {
                         maximumNumberOfLines = 6
                     } else if let image = item.message.media.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, let dimensions = image.representations.first?.dimensions {
@@ -651,7 +666,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                         } else {
                             maximumNumberOfLines = 6
                         }
-                    } else if let _ = item.message.media.first(where: { $0 is TelegramMediaWebpage }) as? TelegramMediaWebpage {
+                    } else if (!TelepathFlags.hidePreviewLinks || item.presentationData.theme.theme.telepathIsMessageShot), let _ = item.message.media.first(where: { $0 is TelegramMediaWebpage }) as? TelegramMediaWebpage {
                         maximumNumberOfLines = 9
                     } else {
                         maximumNumberOfLines = 12
@@ -738,14 +753,14 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                         context: item.context,
                         presentationData: item.presentationData,
                         edited: edited && !item.presentationData.isPreview,
-                        impressionCount: !item.presentationData.isPreview ? viewCount : nil,
+                        impressionCount: (!item.presentationData.isPreview || item.presentationData.theme.theme.telepathShotShowsViews) ? viewCount : nil, // Telepath: a shot can show views.
                         dateText: dateText,
                         type: statusType,
                         layoutInput: dateLayoutInput,
                         constrainedSize: textConstrainedSize,
                         availableReactions: item.associatedData.availableReactions,
                         savedMessageTags: item.associatedData.savedMessageTags,
-                        reactions: item.presentationData.isPreview ? [] : dateReactionsAndPeers.reactions,
+                        reactions: (item.presentationData.isPreview && !item.presentationData.theme.theme.telepathShotShowsReactions) ? [] : dateReactionsAndPeers.reactions, // Telepath: a shot can show reactions.
                         reactionPeers: dateReactionsAndPeers.peers,
                         displayAllReactionPeers: item.message.id.peerId.namespace == Namespaces.Peer.CloudUser,
                         areReactionsTags: item.topMessage.areReactionsTags(accountPeerId: item.context.account.peerId),
@@ -757,7 +772,8 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                         hasAutoremove: item.message.isSelfExpiring,
                         canViewReactionList: canViewMessageReactionList(message: EngineMessage(item.topMessage)),
                         animationCache: item.controllerInteraction.presentationContext.animationCache,
-                        animationRenderer: item.controllerInteraction.presentationContext.animationRenderer
+                        animationRenderer: item.controllerInteraction.presentationContext.animationRenderer,
+                        message: EngineMessage(item.message) // Telepath: "forward counts".
                     ))
                 }
                 
@@ -1152,6 +1168,21 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
         }
     }
     
+    // Telepath: "open menu on tap". the text's own recognizer reveals a spoiler or folds a collapsible quote and ignores
+    // the rest of the text, so it counts only over those.
+    override public func telepathHandlesTapItself(at point: CGPoint) -> Bool {
+        let textNodeFrame = self.textNode.textNode.frame
+        let textLocalPoint = CGPoint(x: point.x - textNodeFrame.minX, y: point.y - textNodeFrame.minY)
+        if self.textNode.textNode.concealedSpoilerContains(textLocalPoint) {
+            return true
+        }
+        if self.textNode.textNode.collapsibleBlockAtPoint(textLocalPoint) != nil {
+            return true
+        }
+        let textView = self.textNode.textNode.view
+        return telepathViewHandlesTapItself(self.view, at: point, isPassthrough: { $0 === textView })
+    }
+
     override public func hasConcealedSpoiler(at point: CGPoint) -> Bool {
         let textNodeFrame = self.textNode.textNode.frame
         return self.textNode.textNode.concealedSpoilerContains(CGPoint(x: point.x - textNodeFrame.minX, y: point.y - textNodeFrame.minY))
@@ -1762,7 +1793,21 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                 textSelectionNode.enableTranslate = enableOtherActions
                 textSelectionNode.enableShare = enableOtherActions && enableCopy
                 textSelectionNode.menuSkipCoordnateConversion = !enableOtherActions
+                // Telepath: the shot editor's selection hides the text in the shot.
+                if let hideTextTitle = item.controllerInteraction.telepathShotHideTextTitle, let toggleHiddenText = item.controllerInteraction.telepathShotToggleHiddenText {
+                    let messageId = item.message.id
+                    textSelectionNode.telepathShotToggleHiddenText = (title: { range in
+                        return hideTextTitle(messageId, range)
+                    }, perform: { range in
+                        toggleHiddenText(messageId, range)
+                    })
+                }
                 self.textSelectionNode = textSelectionNode
+                // Telepath: the container clips to the bubble, which cuts the knobs off on the first line; the shot
+                // editor keeps the selection on for good, so it lets them reach over the bubble's edge.
+                if item.controllerInteraction.isTelepathShotEditor {
+                    self.containerNode.clipsToBounds = false
+                }
                 self.containerNode.addSubnode(textSelectionNode)
                 self.containerNode.insertSubnode(textSelectionNode.highlightAreaNode, belowSubnode: self.textNode.textNode)
                 textSelectionNode.frame = self.textNode.textNode.frame
@@ -1791,6 +1836,10 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
     
     private func updateDisplayContentsUnderSpoilers(value: Bool, at location: CGPoint?) {
         if self.displayContentsUnderSpoilers.value == value {
+            return
+        }
+        // Telepath: the shot editor hides text under spoilers; revealing it would put the text back into the picture.
+        if value, let item = self.item, item.controllerInteraction.isTelepathShotEditor {
             return
         }
         self.displayContentsUnderSpoilers = (value, location)

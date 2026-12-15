@@ -49,6 +49,10 @@ open class ItemListRevealOptionsItemView: UIView, UIGestureRecognizerDelegate {
     private var scrollRecognizer: UIPanGestureRecognizer?
     private var tapRecognizer: UITapGestureRecognizer?
     private var hapticFeedback: HapticFeedback?
+    // Telepath: the view copy of the rows' reveal machinery (news posts subclass it) follows the finger frame by frame
+    // too, which a promotion screen ran at 60-80 hz; held through the swipe and the spring that settles it. lazy: one
+    // per view would be made for views never swiped.
+    private lazy var revealRefreshLease = ProMotionRefreshRateLease()
     
     private var allowAnyDirection = false
 
@@ -371,11 +375,26 @@ open class ItemListRevealOptionsItemView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    // Telepath: see `revealRefreshLease`. the lease follows the recognizer's state, so it ends with the gesture even when
+    // `handleRevealGesture` ignores its end.
+    private func updateRevealRefreshLease(_ recognizer: UIGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            self.revealRefreshLease.begin(in: self, gesture: recognizer)
+        case .ended, .cancelled:
+            self.revealRefreshLease.hold(in: self, for: 0.6)
+        default:
+            break
+        }
+    }
+
     @objc private func revealGesture(_ recognizer: ItemListRevealTouchGestureRecognizer) {
+        self.updateRevealRefreshLease(recognizer)
         self.handleRevealGesture(state: recognizer.state, direction: recognizer.initialDirection, translation: recognizer.translation, velocity: recognizer.horizontalVelocity, location: recognizer.location)
     }
 
     @objc private func revealScrollGesture(_ recognizer: UIPanGestureRecognizer) {
+        self.updateRevealRefreshLease(recognizer)
         let velocity = recognizer.velocity(in: self)
         self.handleRevealGesture(state: recognizer.state, direction: velocity.x, translation: recognizer.translation(in: self).x, velocity: velocity.x, location: recognizer.location(in: self))
     }

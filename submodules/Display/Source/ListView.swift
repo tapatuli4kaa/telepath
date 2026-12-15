@@ -3503,6 +3503,9 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
                         animation.completion = { [weak self] _ in
                             self?.updateItemNodesVisibilities(onlyPositive: false)
                         }
+                        // Telepath: the whole content's shift (an inset or keyboard change) at the full rate on promotion,
+                        // in step with the rows the list's own display link moves at it.
+                        pinFrameRateForFiniteAnimation(animation)
                         self.layer.add(animation, forKey: "animation-\(self.takeNextAnimationId())")
                         if !completeOffset.isZero {
                             self.didScrollWithOffset?(-completeOffset, ContainedViewLayoutTransition.animated(duration: animationDuration, curve: animationCurve), nil, self.isTrackingOrDecelerating)
@@ -3546,6 +3549,8 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
                 springAnimation.speed = speed * Float(springAnimation.duration / duration)
                 
                 springAnimation.isAdditive = true
+                // Telepath: at the full rate on promotion, as above.
+                pinFrameRateForFiniteAnimation(springAnimation)
                 self.layer.add(springAnimation, forKey: nil)
 
                 if !completeOffset.isZero {

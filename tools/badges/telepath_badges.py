@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
 """telepath badges: a tiny signed lookup service, and the command that manages it.
 
-the app asks for one person at a time: GET /v1/badge/<key>, where key is
-sha256("telepath-badge-v1:" + user id) in hex. there is no listing endpoint, so
-the server only ever answers about the person asked about, and nginx limits how
-fast one address may ask. every answer is signed with an ed25519 key that never
-leaves this server; the app carries only the public key, so nobody else can make
+the app asks about people by key: GET /v1/badge/<key>, where key is
+sha256("telepath-badge-v1:" + user id) in hex, or up to 100 keys at once with
+POST /v1/badges {"keys": [...]}, answered {"answers": {key: answer}} with the
+same signed answer per key. there is no listing endpoint, so the server only
+ever answers about the keys asked about, and nginx limits how fast one address
+may ask: 5 requests a second, and the batch route 2 a second on its own (up to
+200 keys a second, 1000 at once). a key is only a hash of a user id, so that
+limit, not the key, is what bounds how fast one address can learn who has
+badges; the client's hmac covers neither the body nor a nonce. GET /v1/rev
+answers {"rev": "..."}, a string that changes whenever anything an answer
+depends on changes (badges.json, an arrangement), so the app asks everyone it
+knows again at once instead of waiting for its cached answers to go stale; it
+says nothing about who has badges. every answer is signed with an ed25519 key
+that never leaves this server; the app carries only the public key, so nobody else can make
 a badge appear, even by putting another server in the middle.
 
     telepath_badges.py serve                      run the service (systemd does this)
@@ -73,7 +82,9 @@ BOT_TOKEN_PATH = os.environ.get("TELEPATH_BADGES_BOT_TOKEN", "/etc/telepath-badg
 BIND_TTL = 120
 CLIENT_KEY_PATH = os.environ.get("TELEPATH_BADGES_CLIENT_KEY", "/etc/telepath-badges/client.key")
 CLOCK_SKEW = 300
-MAX_BODY = 8192
+MAX_BODY = 16384
+# the most keys one batch lookup answers.
+MAX_BATCH = 100
 
 
 def user_key(user_id):
@@ -124,6 +135,33 @@ def signed_answer(key, lookup_key, items):
     }
 
 
+def batch_keys(body):
+    """the keys a batch lookup asks about: valid ones only, each once, at most MAX_BATCH; None when the body is not a
+    batch lookup."""
+    keys = body.get("keys") if isinstance(body, dict) else None
+    if not isinstance(keys, list):
+        return None
+    result = []
+    seen = set()
+    for value in keys:
+        if isinstance(value, str) and KEY_RE.match(value) and value not in seen:
+            seen.add(value)
+            result.append(value)
+            if len(result) >= MAX_BATCH:
+                break
+    return result
+
+
+def batch_answers(sign_key, keys, lookup):
+    """a signed answer for each key, as GET /v1/badge/<key> gives it; lookup(key) is the key's items."""
+    return {"answers": {k: signed_answer(sign_key, k, lookup(k)) for k in keys}}
+
+
+def revision(badges_mtime, own_revision):
+    """a short string that changes with badges.json and with the arrangements; reveals nothing else."""
+    return hashlib.sha256(("%r\n%r" % (badges_mtime, own_revision)).encode()).hexdigest()[:16]
+
+
 class Index:
     """badges by lookup key, reloaded when the file changes."""
 
@@ -144,6 +182,12 @@ class Index:
                 users = load_badges().get("users", {})
                 self.by_user = {str(uid): entry.get("items", []) for uid, entry in users.items()}
                 self.by_key = {user_key(uid): str(uid) for uid in users}
+
+    def current_mtime(self):
+        """the mtime of badges.json as last loaded, after loading it again if it changed."""
+        self.refresh()
+        with self.lock:
+            return self.mtime
 
     def granted(self, user_id):
         self.refresh()
@@ -248,8 +292,18 @@ class Own:
 
     def store(self, user_id, arrangement):
         with self.lock:
+            # an unchanged arrangement changes no answer, so it leaves the revision (and every client's cache) alone.
+            if self.data["arrangements"].get(str(user_id)) == arrangement:
+                return
             self.data["arrangements"][str(user_id)] = arrangement
+            # kept in own.json, so neither a restart nor a bind (which saves the file too) changes it.
+            self.data["rev"] += 1
             self.save()
+
+    def current_revision(self):
+        """changes with every arrangement that changes."""
+        with self.lock:
+            return self.data["rev"]
 
 
 def load_own():
@@ -258,7 +312,9 @@ def load_own():
             data = json.load(f)
     except FileNotFoundError:
         data = {}
-    return {"owners": data.get("owners", {}), "arrangements": data.get("arrangements", {})}
+    rev = data.get("rev", 0)
+    return {"owners": data.get("owners", {}), "arrangements": data.get("arrangements", {}),
+            "rev": rev if isinstance(rev, int) else 0}
 
 
 def save_own(data):
@@ -409,6 +465,8 @@ def serve():
             parts = self.path.split("?", 1)[0].strip("/").split("/")
             if len(parts) == 3 and parts[0] == "v1" and parts[1] == "badge" and KEY_RE.match(parts[2]):
                 self.reply(200, signed_answer(key, parts[2], index.get(parts[2], own)))
+            elif len(parts) == 2 and parts[0] == "v1" and parts[1] == "rev":
+                self.reply(200, {"rev": revision(index.current_mtime(), own.current_revision())})
             else:
                 self.reply(404)
 
@@ -428,6 +486,12 @@ def serve():
                 return
             if path == "v1/own":
                 self.own_request(body)
+            elif path == "v1/badges":
+                keys = batch_keys(body)
+                if keys is None:
+                    self.reply(400)
+                else:
+                    self.reply(200, batch_answers(key, keys, lambda k: index.get(k, own)))
             elif path == "v1/bind/status":
                 code = body.get("code")
                 state = own.status(code) if isinstance(code, str) else None

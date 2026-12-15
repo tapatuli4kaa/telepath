@@ -415,6 +415,9 @@ final class ContextControllerExtractedPresentationNode: ASDisplayNode, ContextCo
     private let clippingNode: ASDisplayNode
     private let scroller: UIScrollView
     private let scrollNode: ASDisplayNode
+    // Telepath: the hidden scroller's bounds are copied onto the visible content, which ios does not see as a scroll, so
+    // a promotion screen scrolled a long menu at 60 hz. ends when the scroller stops.
+    private let scrollRefreshLease = ProMotionRefreshRateLease()
     
     private var reactionContextNode: ReactionContextNode?
     private var reactionPreviewView: ReactionPreviewView?
@@ -586,6 +589,8 @@ final class ContextControllerExtractedPresentationNode: ASDisplayNode, ContextCo
     }
     
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        // Telepath: the full rate while the menu scrolls.
+        self.scrollRefreshLease.begin(in: self.view, scrollView: scrollView)
         if let reactionContextNode = self.reactionContextNode, (reactionContextNode.isExpanded || !reactionContextNode.canBeExpanded) {
             self.overscrollMode = .disabled
             self.scroller.alwaysBounceVertical = false

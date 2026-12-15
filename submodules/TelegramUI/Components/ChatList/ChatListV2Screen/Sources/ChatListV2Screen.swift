@@ -410,6 +410,8 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         self.componentView?.setIsShown(false)
+        // Telepath: as the old screen (CLC:2807), no row stays highlighted behind a screen pushed over the list.
+        self.clearRowHighlight()
     }
 
     private var didSetupHistoryPreload = false

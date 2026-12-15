@@ -298,11 +298,14 @@ private func themeAutoNightSettingsControllerEntries(theme: PresentationTheme, s
                     
                     entries.append(.timeBasedAutomaticLocationValue(theme, strings.AutoNightTheme_UpdateLocation, localizedName))
                     if sunset != 0 || sunrise != 0 {
-                        entries.append(.settingInfo(theme, strings.AutoNightTheme_LocationHelp(stringForMessageTimestamp(timestamp: sunset, dateTimeFormat: dateTimeFormat, local: false), stringForMessageTimestamp(timestamp: sunrise, dateTimeFormat: dateTimeFormat, local: false)).string))
+                        // Telepath: a time someone picked, never with seconds ("seconds in times").
+                        entries.append(.settingInfo(theme, strings.AutoNightTheme_LocationHelp(stringForMessageTimestamp(timestamp: sunset, dateTimeFormat: dateTimeFormat, withSeconds: false, local: false), stringForMessageTimestamp(timestamp: sunrise, dateTimeFormat: dateTimeFormat, withSeconds: false, local: false)).string))
                     }
                 case let .manual(fromSeconds, toSeconds):
-                    entries.append(.timeBasedManualFrom(theme, strings.AutoNightTheme_ScheduledFrom, stringForMessageTimestamp(timestamp: fromSeconds, dateTimeFormat: dateTimeFormat, local: false)))
-                    entries.append(.timeBasedManualTo(theme, strings.AutoNightTheme_ScheduledTo, stringForMessageTimestamp(timestamp: toSeconds, dateTimeFormat: dateTimeFormat, local: false)))
+                    // Telepath: a time someone picked, never with seconds ("seconds in times").
+                    entries.append(.timeBasedManualFrom(theme, strings.AutoNightTheme_ScheduledFrom, stringForMessageTimestamp(timestamp: fromSeconds, dateTimeFormat: dateTimeFormat, withSeconds: false, local: false)))
+                    // Telepath: a time someone picked, never with seconds ("seconds in times").
+                    entries.append(.timeBasedManualTo(theme, strings.AutoNightTheme_ScheduledTo, stringForMessageTimestamp(timestamp: toSeconds, dateTimeFormat: dateTimeFormat, withSeconds: false, local: false)))
             }
         case let .brightness(threshold):
             entries.append(.settingsHeader(theme, strings.AutoNightTheme_AutomaticSection))

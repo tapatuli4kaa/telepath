@@ -958,7 +958,8 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                 }
             }
             
-            let hasSpoiler = message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute })
+            // Telepath: "disable spoilers for media" shows covered media at once.
+            let hasSpoiler = !TelepathFlags.disableMediaSpoilers && message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute })
             var isExtendedMediaPreview = false
             var isInlinePlayableVideo = false
             var isSticker = false
@@ -1131,7 +1132,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                     context: context,
                     presentationData: presentationData,
                     edited: dateAndStatus.edited && !presentationData.isPreview,
-                    impressionCount: !presentationData.isPreview ? dateAndStatus.viewCount : nil,
+                    impressionCount: (!presentationData.isPreview || presentationData.theme.theme.telepathShotShowsViews) ? dateAndStatus.viewCount : nil, // Telepath: a shot can show views.
                     dateText: dateAndStatus.dateText,
                     type: dateAndStatus.type,
                     layoutInput: .standalone(reactionSettings: shouldDisplayInlineDateReactions(message: EngineMessage(message), isPremium: associatedData.isPremium, forceInline: associatedData.forceInlineReactions) ? ChatMessageDateAndStatusNode.StandaloneReactionSettings() : nil),
@@ -1150,7 +1151,8 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                     hasAutoremove: message.isSelfExpiring,
                     canViewReactionList: canViewMessageReactionList(message: EngineMessage(message)),
                     animationCache: presentationContext.animationCache,
-                    animationRenderer: presentationContext.animationRenderer
+                    animationRenderer: presentationContext.animationRenderer,
+                    message: EngineMessage(message) // Telepath: "forward counts".
                 ))
                 
                 let (size, apply) = statusSuggestedWidthAndContinue.1(statusSuggestedWidthAndContinue.0)
@@ -1335,7 +1337,8 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                                 let thumbnailMedia = TelegramMediaImage(imageId: EngineMedia.Id(namespace: 0, id: 0), representations: [], immediateThumbnailData: immediateThumbnailData, reference: nil, partialReference: nil, flags: [])
                                 media = thumbnailMedia
                             case let .full(fullMedia):
-                                if presentationData.isPreview {
+                                // Telepath: a shot with spoilers off shows bought paid media as itself.
+                                if presentationData.isPreview && !presentationData.theme.theme.telepathShotRevealsSpoilers {
                                     if let image = fullMedia as? TelegramMediaImage {
                                         let thumbnailMedia = TelegramMediaImage(imageId: EngineMedia.Id(namespace: 0, id: 0), representations: [], immediateThumbnailData: image.immediateThumbnailData, reference: nil, partialReference: nil, flags: [])
                                         media = thumbnailMedia
@@ -1756,7 +1759,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                                 extendedMedia = paidContent.extendedMedia[selectedMediaIndex]
                             }
                         }
-                        if let extendedMedia, case let .full(fullMedia) = extendedMedia, !presentationData.isPreview {
+                        if let extendedMedia, case let .full(fullMedia) = extendedMedia, !presentationData.isPreview || presentationData.theme.theme.telepathShotRevealsSpoilers { // Telepath: the shot.
                             isExtendedMedia = true
                             media = fullMedia
                         }
@@ -2210,7 +2213,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                                 }
                             }
                             
-                            if message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }), strongSelf.extendedMediaOverlayNode == nil {
+                            if !TelepathFlags.disableMediaSpoilers, message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }), strongSelf.extendedMediaOverlayNode == nil { // Telepath: "disable spoilers for media".
                                 strongSelf.internallyVisible = false
                             }
                                                         
@@ -3095,6 +3098,13 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
             }
         }
         
+        // Telepath: a shot carries the message, not the chat's offers to act on it: no play button over a looping
+        // video and no GIF label.
+        if theme.telepathIsMessageShot {
+            state = .none
+            badgeContent = nil
+        }
+        
         if let image = self.media?._asMedia() as? TelegramMediaImage, let _ = image.video {
             badgeContent = nil
             if case .progress = state {   
@@ -3207,12 +3217,12 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                 icon = .lock
             }
             displaySpoiler = true
-        } else if let _ = extendedMedia, isPreview {
+        } else if let _ = extendedMedia, isPreview, !theme.telepathShotRevealsSpoilers { // Telepath: the shot.
             if let invoice, invoice.currency != "XTR" {
                 icon = .lock
             }
             displaySpoiler = true
-        } else if message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
+        } else if !TelepathFlags.disableMediaSpoilers, message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) { // Telepath: "disable spoilers for media".
             displaySpoiler = true
         } else if isSecretMedia {
             displaySpoiler = true

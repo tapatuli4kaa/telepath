@@ -1305,7 +1305,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
                         // Overlaid pill: reactions live outside the bubble. Inline reactions, if any,
                         // render inside the pill via reactionSettings — mirroring media messages.
                         let inlineReactionSettings = shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions) ? ChatMessageDateAndStatusNode.StandaloneReactionSettings() : nil
-                        dateLayoutInput = .standalone(reactionSettings: item.presentationData.isPreview ? nil : inlineReactionSettings)
+                        dateLayoutInput = .standalone(reactionSettings: (item.presentationData.isPreview && !item.presentationData.theme.theme.telepathShotShowsReactions) ? nil : inlineReactionSettings) // Telepath: the shot.
                     } else {
                         let trailingWidthToMeasure: CGFloat = lastTextLineFrame.map { $0.maxX - pageLayoutHorizontalInset } ?? 10000.0
                         dateLayoutInput = .trailingContent(contentWidth: trailingWidthToMeasure, reactionSettings: ChatMessageDateAndStatusNode.TrailingReactionSettings(displayInline: shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions), preferAdditionalInset: reactionsFollowAudioRow))
@@ -1315,7 +1315,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
                         context: item.context,
                         presentationData: item.presentationData,
                         edited: edited && !item.presentationData.isPreview,
-                        impressionCount: !item.presentationData.isPreview ? viewCount : nil,
+                        impressionCount: (!item.presentationData.isPreview || item.presentationData.theme.theme.telepathShotShowsViews) ? viewCount : nil, // Telepath: a shot can show views.
                         dateText: dateText,
                         type: statusType,
                         layoutInput: dateLayoutInput,
@@ -1327,7 +1327,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
                         // "externalize" that the layout declines to pillify (e.g. a narrow collage cell)
                         // would render reactions both inline here AND in the external buttons node. When
                         // the pill IS shown, its `.standalone` input renders no reaction list regardless.
-                        reactions: (item.presentationData.isPreview || wantsReactionsOutside) ? [] : dateReactionsAndPeers.reactions,
+                        reactions: ((item.presentationData.isPreview && !item.presentationData.theme.theme.telepathShotShowsReactions) || wantsReactionsOutside) ? [] : dateReactionsAndPeers.reactions, // Telepath: the shot.
                         reactionPeers: wantsReactionsOutside ? [] : dateReactionsAndPeers.peers,
                         displayAllReactionPeers: item.message.id.peerId.namespace == Namespaces.Peer.CloudUser,
                         areReactionsTags: item.topMessage.areReactionsTags(accountPeerId: item.context.account.peerId),
@@ -1339,7 +1339,8 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
                         hasAutoremove: item.message.isSelfExpiring,
                         canViewReactionList: canViewMessageReactionList(message: EngineMessage(item.topMessage)),
                         animationCache: item.controllerInteraction.presentationContext.animationCache,
-                        animationRenderer: item.controllerInteraction.presentationContext.animationRenderer
+                        animationRenderer: item.controllerInteraction.presentationContext.animationRenderer,
+                        message: EngineMessage(item.message) // Telepath: "forward counts".
                     ))
                 }
 
