@@ -84,8 +84,12 @@ public final class TelepathExportedChatsStore {
     private var baseDirectory: URL {
         let support = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
-        let directory = support.appendingPathComponent("TelepathExportedChats", isDirectory: true)
+        var directory = support.appendingPathComponent("TelepathExportedChats", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // exports hold whole chats with their media: keep them out of icloud and device backups.
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = true
+        try? directory.setResourceValues(resourceValues)
         return directory
     }
 

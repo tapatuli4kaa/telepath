@@ -106,8 +106,8 @@ private func telepathExportedChatDocument(context: AccountContext, path: String,
 func telepathSendExportedChatFile(context: AccountContext, entry: TelepathExportedChat, from: ViewController) {
     telepathPrepareExportedChatZip(context: context, entry: entry, from: from, completion: { url in
         let fileName = TelepathExportedChatsStore.shared.zipFileName(for: entry)
+        // the zip stays in the temporary directory: the media box copies it on its own queue, after this returns.
         let file = telepathExportedChatDocument(context: context, path: url.path, fileName: fileName, mimeType: "application/zip")
-        try? FileManager.default.removeItem(at: url)
         let shareController = context.sharedContext.makeShareScreen(
             context: context,
             params: ShareControllerParams(
