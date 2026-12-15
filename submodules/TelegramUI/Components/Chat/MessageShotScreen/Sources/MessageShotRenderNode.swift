@@ -610,8 +610,8 @@ public final class MessageShotRenderNode: ASDisplayNode {
         // they have in the chat; a wider canvas shows them smaller still.
         let messageSize = TelepathShotSettings.clampedMessageSize(options.messageSize)
         self.cropsToContent = messageSize >= 3
-        let width = messageSize <= 1 ? floor(width * 1.5) : width
-        self.layoutWidth = width
+        let canvasWidth = messageSize <= 1 ? floor(width * 1.5) : width
+        self.layoutWidth = canvasWidth
 
         if options.goldenFrame {
             if self.goldenFrameNode == nil, let image = UIImage(bundleImageName: "MessageShotGoldenFrame"), let node = MessageShotFrameNode(image: image) {
@@ -656,7 +656,7 @@ public final class MessageShotRenderNode: ASDisplayNode {
         let groups = Array(self.visibleMessageGroups.reversed())
         let items: [ListViewItem] = groups.map { self.makeItem(group: $0, parameters: parameters, theme: theme) }
 
-        let itemParams = MessageShotRenderNode.layoutParams(width: width)
+        let itemParams = MessageShotRenderNode.layoutParams(width: canvasWidth)
 
         var nodes: [ListViewItemNode] = []
         var nodeGroupKeys: [EngineMessage.Id] = []
@@ -699,7 +699,7 @@ public final class MessageShotRenderNode: ASDisplayNode {
             self.relayoutContent()
             return self.renderedSize
         }
-        return self.positionNodes(width: width)
+        return self.positionNodes(width: canvasWidth)
     }
 
     private static func layoutParams(width: CGFloat) -> ListViewItemLayoutParams {
