@@ -315,7 +315,8 @@ public func chatMessageGalleryControllerData(
                     let galleryTimecode = timecode
                     let gallery = galleryProbeVideoDocument(file, context: context)
                     |> deliverOnMainQueue
-                    |> map { _ -> GalleryController in
+                    // Telepath: an explicit capture, as below: the inner closure's weak capture may not differ from an implicit one.
+                    |> map { [navigationController] _ -> GalleryController in
                         return GalleryController(context: context, source: gallerySource ?? .peerMessagesAtId(messageId: message.id, chatLocation: chatLocation ?? .peer(id: message.id.peerId), customTag: chatFilterTag, chatLocationContextHolder: chatLocationContextHolder ?? Atomic<ChatLocationContextHolder?>(value: nil)), invertItemOrder: reverseMessageGalleryOrder, streamSingleVideo: galleryStream, fromPlayingVideo: galleryAutoplayingVideo, landscape: galleryLandscape, timecode: galleryTimecode, synchronousLoad: synchronousLoad, replaceRootController: { [weak navigationController] controller, ready in
                             navigationController?.replaceTopController(controller, animated: false, ready: ready)
                         }, baseNavigationController: navigationController, actionInteraction: actionInteraction)
