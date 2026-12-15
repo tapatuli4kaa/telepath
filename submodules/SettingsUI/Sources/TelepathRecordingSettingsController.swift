@@ -627,7 +627,8 @@ private final class TelepathVoiceSoundcheck {
 
         let processor = TelepathPitchProcessor()
         let sampleRate = Int(inputFormat.sampleRate)
-        var scratch: [Int16] = []
+        // a box, not a captured var: the tap block may be sendable, where mutating a captured var does not compile.
+        let scratchBox = TelepathRecordingScratchBuffer()
         // buffers waiting to be played: a playback clock slightly slower than the input would let the delay grow
         // without bound, so past a few buffers one is dropped.
         let pending = Atomic<Int>(value: 0)
@@ -643,10 +644,10 @@ private final class TelepathVoiceSoundcheck {
             if pending.with({ $0 }) > 4 {
                 return
             }
-            if scratch.count < frameCount {
-                scratch = [Int16](repeating: 0, count: frameCount)
+            if scratchBox.samples.count < frameCount {
+                scratchBox.samples = [Int16](repeating: 0, count: frameCount)
             }
-            scratch.withUnsafeMutableBufferPointer { samples in
+            scratchBox.samples.withUnsafeMutableBufferPointer { samples in
                 guard let base = samples.baseAddress else {
                     return
                 }
@@ -669,7 +670,7 @@ private final class TelepathVoiceSoundcheck {
             }
             output.frameLength = AVAudioFrameCount(frameCount)
             for i in 0 ..< frameCount {
-                destination[i] = Float(scratch[i]) / 32768.0
+                destination[i] = Float(scratchBox.samples[i]) / 32768.0
             }
             let _ = pending.modify { $0 + 1 }
             player.scheduleBuffer(output, completionHandler: {
@@ -933,4 +934,8 @@ private final class TelepathRecordingSliderItemNode: ListViewItemNode {
             })
         }
     }
+}
+
+private final class TelepathRecordingScratchBuffer {
+    var samples: [Int16] = []
 }
