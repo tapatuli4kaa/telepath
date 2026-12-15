@@ -32,8 +32,8 @@ public func openUserGeneratedUrl(
 ) -> Disposable {
     // telepath: whether the tapped link's own text differs from its address, as the caller saw it (before the checks
     // below widen it); a link that shows its address cannot be disguised, whatever another link to it said.
-    let telepathLinkTextDiffers = concealed
     var concealed = concealed
+    let telepathLinkTextDiffers = concealed
 
     var presentationData = context.sharedContext.currentPresentationData.with { $0 }
     if forceDark {
