@@ -4905,7 +4905,7 @@ extension ChatControllerImpl {
                 }
                 let randomId = Int64.random(in: Int64.min ... Int64.max)
                 let scratchFile = EngineTempBox.shared.tempFile(fileName: "file")
-                let data = compressImageToJPEG(scaledImage, quality: 0.95, tempFilePath: scratchFile.path)
+                let data = (compressImageToProgressiveJPEG(scaledImage, quality: 95, disableChromaSubsampling: true, tempFilePath: scratchFile.path) ?? compressImageToJPEG(scaledImage, quality: 0.95, tempFilePath: scratchFile.path))
                 EngineTempBox.shared.dispose(scratchFile)
                 guard let data else {
                     return

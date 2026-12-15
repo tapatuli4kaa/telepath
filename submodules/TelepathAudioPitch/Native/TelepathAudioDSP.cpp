@@ -160,6 +160,8 @@ struct BGAutoTuneProcessor {
     float read(size_t channel, float offset) const {
         float position = float(writePosition) - offset;
         if (position < 0) position += ringSize;
+        // a tiny negative position rounds up to exactly ringSize in float: wrap it, or the read is one frame past the end.
+        if (position >= float(ringSize)) position -= ringSize;
         const int lower = int(position);
         const int upper = (lower + 1) % ringSize;
         const float fraction = position - lower;

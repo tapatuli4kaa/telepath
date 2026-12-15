@@ -1154,7 +1154,7 @@ private func messageShotShareSubject(image: UIImage, context: AccountContext) ->
     }
     // Quality raised, as on the send-to-chat path.
     let scratchFile = EngineTempBox.shared.tempFile(fileName: "file")
-    let data = compressImageToJPEG(scaledImage, quality: 0.95, tempFilePath: scratchFile.path)
+    let data = (compressImageToProgressiveJPEG(scaledImage, quality: 95, disableChromaSubsampling: true, tempFilePath: scratchFile.path) ?? compressImageToJPEG(scaledImage, quality: 0.95, tempFilePath: scratchFile.path))
     EngineTempBox.shared.dispose(scratchFile)
     guard let data else {
         return nil
