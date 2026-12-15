@@ -84,7 +84,7 @@ func _internal_telepathChatExportHistoryPage(
             return .single(nil)
         }
         let request: Signal<Api.messages.Messages, MTRpcError>
-        if let threadId, peerId == accountPeerId || peer.isMonoForum {
+        if threadId != nil, peerId == accountPeerId || peer.isMonoForum {
             guard let subPeer, let inputSubPeer = apiInputPeer(subPeer) else {
                 return .single(nil)
             }
