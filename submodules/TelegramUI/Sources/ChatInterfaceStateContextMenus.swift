@@ -2192,7 +2192,6 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
 
             if let user = message.author as? TelegramUser, user.id != context.account.peerId, hasRestrictPermission {
-                let banDisposables = DisposableDict<EnginePeer.Id>()
                 actions.append(.action(ContextMenuActionItem(id: TelepathContextMenuAction.restrict, text: chatPresentationInterfaceState.strings.Conversation_ContextMenuBan, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
@@ -2204,10 +2203,12 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     } else {
                         participantSignal = .single(nil)
                     }
-                    banDisposables.set((participantSignal
-                    |> deliverOnMainQueue).startStrict(next: { participant in
+                    // standalone: the menu is dismissed (and this closure released) before a channel's request returns.
+                    let _ = (participantSignal
+                    |> take(1)
+                    |> deliverOnMainQueue).startStandalone(next: { participant in
                         controllerInteraction.presentController(channelBannedMemberController(context: context, peerId: peer.id, memberId: user.id, initialParticipant: participant, updated: { _ in }, upgradedToSupergroup: { _, f in f() }), ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
-                    }), forKey: user.id)
+                    })
                     f(.dismissWithoutContent)
                 })))
             }

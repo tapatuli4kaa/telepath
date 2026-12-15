@@ -33,7 +33,7 @@ func telepathVoiceOriginMenuItems(context: AccountContext, message: EngineMessag
                 }
             }
             guard var title = origin else {
-                subscriber.putNext([])
+                // no second emission: the menu replaces its whole stack on new items, which would close an open submenu.
                 subscriber.putCompletion()
                 return
             }
