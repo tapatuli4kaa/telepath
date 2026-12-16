@@ -156,7 +156,7 @@ private final class TelepathChatExportSizeLimitItemNode: ListViewItemNode, ItemL
         let makeMinLayout = TextNode.asyncLayout(self.minTextNode)
         let makeMaxLayout = TextNode.asyncLayout(self.maxTextNode)
 
-        return { item, params, neighbors in
+        return { [weak self] item, params, neighbors in
             let formatting = DataSizeStringFormatting(strings: item.strings, decimalSeparator: item.decimalSeparator)
             let selectedIndex = telepathChatExportSizeStepIndex(for: item.value)
             let valueText = dataSizeString(telepathChatExportSizeSteps[selectedIndex], formatting: formatting)

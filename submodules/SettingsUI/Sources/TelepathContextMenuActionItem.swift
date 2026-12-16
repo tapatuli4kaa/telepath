@@ -149,7 +149,7 @@ private final class TelepathContextMenuActionItemNode: ListViewItemNode, ItemLis
         let reorderControlLayout = ItemListEditableReorderControlNode.asyncLayout(self.reorderControlNode)
         let currentItem = self.item
 
-        return { item, params, neighbors in
+        return { [weak self] item, params, neighbors in
             let theme = item.presentationData.theme
             let separatorHeight = UIScreenPixel
             let separatorRightInset: CGFloat = 16.0
