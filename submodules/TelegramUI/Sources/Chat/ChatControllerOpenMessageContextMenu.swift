@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import SwiftSignalKit
 import TelegramCore
+import TelegramPresentationData
 import ChatCompanion
 import AsyncDisplayKit
 import Display
